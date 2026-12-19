@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { api, errorText } from "./api/commands";
-import type { Activity, Connection, ConversationView, Message } from "./api/types";
+import type { Activity, ClaudeStatus, Connection, ConversationView, Message } from "./api/types";
 import { Icon } from "./components/Icon";
 import { useApp, useSelected } from "./state/store";
 import { ActivityPanel } from "./views/ActivityPanel";
@@ -65,6 +65,11 @@ export default function App() {
       }),
       listen<Activity>("ai-activity", (e) => s().onActivity(e.payload)),
       listen("settings-changed", () => s().refreshSettings()),
+      listen<ClaudeStatus>("claude-changed", (e) => {
+        useApp.setState({ claude: e.payload });
+        s().refreshOverview();
+        if (e.payload.logged_in) s().notify(`Claude conectado${e.payload.email ? ` (${e.payload.email})` : ""}.`);
+      }),
       listen<string>("login-failed", (e) => s().notify(e.payload, "error")),
       listen("signed-in", () => s().notify("Pronto, você entrou no Slack.")),
     ];

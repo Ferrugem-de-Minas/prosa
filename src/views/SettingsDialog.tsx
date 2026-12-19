@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { Modal } from "../components/Modal";
 import { Toggle } from "../components/Toggle";
 import { useApp } from "../state/store";
+import { ClaudeAccount } from "./ClaudeAccount";
 
 type Tab = "ia" | "geral" | "conta";
 
@@ -70,13 +71,14 @@ function Dialog({ initial }: { initial: SettingsView }) {
 
       {tab === "ia" && (
         <div className="tab-body">
-          <div className="section-title">Claude</div>
-          <label className="field">
-            <span>
-              Chave da API {s.has_claude_key ? <em className="ok">· guardada no cofre</em> : overview?.claude_ready ? <em className="ok">· usando o login do `ant`</em> : null}
-            </span>
-            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.has_claude_key ? "Deixe vazio para manter" : "sk-ant-…"} autoComplete="off" />
-          </label>
+          <div className="section-title">Conta do Claude</div>
+          <ClaudeAccount
+            engine={s.ai.engine}
+            onEngine={(engine) => ai({ engine })}
+            apiKey={key}
+            onApiKey={setKey}
+            hasKey={s.has_claude_key}
+          />
           <label className="field">
             <span>Modelo</span>
             <input value={s.ai.model} onChange={(e) => ai({ model: e.target.value })} spellCheck={false} />

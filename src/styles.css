@@ -1635,3 +1635,71 @@ input[type="checkbox"] {
 .boot-error svg {
   color: var(--danger);
 }
+
+/* Conta do Claude */
+.segmented {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--sunken);
+}
+.segmented button {
+  flex: 1;
+  height: 32px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.segmented button.on {
+  border-color: var(--line-strong);
+  background: var(--raised);
+  color: var(--text);
+}
+.claude-account {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+}
+.claude-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.claude-line .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.claude-line .dot.on {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px #5fcf9a22;
+}
+.claude-account code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--sunken);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  user-select: all;
+}
+.claude-login {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.claude-login p {
+  margin: 0;
+}
+.claude-login a {
+  color: var(--brand);
+}

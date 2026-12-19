@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Activity,
+  ClaudeStatus,
   AutoRule,
   ConversationView,
   Diagnostics,
@@ -41,4 +42,7 @@ export const api = {
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   setClaudeKey: (key: string) => invoke<void>("set_claude_key", { key }),
   diagnostics: () => invoke<Diagnostics>("diagnostics"),
+  claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  claudeLoginStart: () => invoke<string>("claude_login_start"),
+  claudeLoginCode: (code: string) => invoke<void>("claude_login_code", { code }),
 };

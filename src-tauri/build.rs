@@ -24,6 +24,9 @@ fn main() {
         "set_paused",
         "set_claude_key",
         "diagnostics",
+        "claude_status",
+        "claude_login_start",
+        "claude_login_code",
     ])))
     .expect("falha no build do Tauri");
 }

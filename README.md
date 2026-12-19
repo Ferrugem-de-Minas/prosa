@@ -56,9 +56,12 @@ um robô disparando mensagens.
 
 ## O Claude
 
-Em **Preferências > IA**, cole uma chave da API do Claude (fica no cofre do sistema). Se não
-colar nenhuma, o app tenta o login do `ant` deste computador (`ant auth login`) ou a variável
-`ANTHROPIC_API_KEY`.
+Em **Preferências > IA > Conta do Claude**, clique em **Conectar ao Claude**: abre a página do
+Claude no navegador e você entra com a sua assinatura, como no Pauta. Por baixo, o Prosa usa o
+Claude Code instalado neste computador (`claude auth login`), sem ferramentas, sem configurações
+e sem o seu CLAUDE.md: o Claude só vê a conversa e as instruções do Prosa. As respostas contam
+no limite da sua assinatura. Se preferir, escolha **Chave da API** e cole uma chave (fica no
+cofre do sistema).
 
 - **Modelo padrão:** `claude-opus-5-5`, trocável nas preferências.
 - **Formato da resposta:** a decisão vem estruturada: responder ou não, o texto, se precisa de você e o motivo.

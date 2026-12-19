@@ -15,9 +15,19 @@ impl Default for Settings {
     }
 }
 
+/// De onde vem o Claude: a sua assinatura (login do Claude Code, como no Pauta) ou uma chave da API.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Engine {
+    #[default]
+    Subscription,
+    Api,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AiSettings {
+    pub engine: Engine,
     pub model: String,
     /// Botão geral de pausa: nenhuma conversa recebe resposta automática enquanto estiver ligado.
     pub paused: bool,
@@ -41,6 +51,7 @@ pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
 impl Default for AiSettings {
     fn default() -> Self {
         AiSettings {
+            engine: Engine::Subscription,
             model: DEFAULT_MODEL.into(),
             paused: false,
             persona: String::new(),

@@ -32,7 +32,7 @@ pub async fn overview(app: AppHandle, st: State<'_, AppState>) -> R<Overview> {
         connection: st.connection.lock().unwrap().clone(),
         session: st.session.lock().unwrap().clone(),
         accounts: st.accounts.get().sessions,
-        claude_ready: crate::ai::client(st.claude_key()).is_ok(),
+        claude_ready: st.brain().is_ok(),
         version: app.package_info().version.to_string(),
     })
 }
@@ -172,8 +172,8 @@ pub async fn suggest_reply(st: State<'_, AppState>, id: String, hint: String, th
         instructions: &rule.instructions,
         transcript: &transcript,
     };
-    let client = crate::ai::client(st.claude_key())?;
-    crate::ai::suggest(&client, &ai.model, &ctx, &hint).await
+    let brain = st.brain()?;
+    crate::ai::suggest(&brain, &ai.model, &ctx, &hint).await
 }
 
 #[tauri::command]
@@ -230,4 +230,47 @@ pub async fn set_claude_key(st: State<'_, AppState>, key: String) -> R<()> {
 #[tauri::command]
 pub fn diagnostics(st: State<'_, AppState>) -> Report {
     st.health.report()
+}
+
+#[tauri::command]
+pub async fn claude_status(app: AppHandle) -> crate::ai::claude_code::Status {
+    crate::refresh_claude(&app).await
+}
+
+/// "Conectar ao Claude": começa o `claude auth login` e abre a página no navegador.
+#[tauri::command]
+pub async fn claude_login_start(app: AppHandle) -> R<String> {
+    use tauri_plugin_opener::OpenerExt;
+    let st = app.state::<AppState>();
+    let mut slot = st.claude_login.lock().await;
+    *slot = None; // um login novo substitui o anterior
+    let (login, url) = crate::ai::claude_code::Login::start().await?;
+    *slot = Some(login);
+    drop(slot);
+    let _ = app.opener().open_url(&url, None::<&str>);
+    // Quando o login terminar (com ou sem código), confere o status e avisa a tela.
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let st = app2.state::<AppState>();
+            let mut slot = st.claude_login.lock().await;
+            let Some(login) = slot.as_mut() else { break };
+            if login.finished() {
+                *slot = None;
+                drop(slot);
+                crate::refresh_claude(&app2).await;
+                break;
+            }
+        }
+    });
+    Ok(url)
+}
+
+/// Se a página do Claude mostrar um código, ele vem por aqui.
+#[tauri::command]
+pub async fn claude_login_code(app: AppHandle, code: String) -> R<()> {
+    let st = app.state::<AppState>();
+    let mut slot = st.claude_login.lock().await;
+    slot.as_mut().ok_or("Clique em \"Conectar ao Claude\" de novo.")?.send_code(&code).await
 }

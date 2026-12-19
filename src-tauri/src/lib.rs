@@ -42,6 +42,11 @@ pub struct AppState {
     pub api: Mutex<Option<SlackApi>>,
     pub stop: Mutex<Option<watch::Sender<bool>>>,
     pub connection: Mutex<Connection>,
+    /// Login do Claude Code (assinatura): conferido ao abrir e depois de cada login.
+    pub claude: Mutex<ai::claude_code::Status>,
+    pub claude_login: tokio::sync::Mutex<Option<ai::claude_code::Login>>,
+    /// Pasta vazia onde o Claude Code roda (sem projeto, sem CLAUDE.md).
+    pub claude_dir: std::path::PathBuf,
 }
 
 impl AppState {
@@ -52,6 +57,31 @@ impl AppState {
     pub fn claude_key(&self) -> Option<String> {
         self.secrets.claude_key()
     }
+
+    /// O Claude configurado nas preferências, pronto para uso, ou o motivo de não estar.
+    pub fn brain(&self) -> Result<ai::Brain, String> {
+        match self.settings.get().ai.engine {
+            domain::settings::Engine::Subscription => {
+                let s = self.claude.lock().unwrap().clone();
+                if !s.installed {
+                    Err("Instale o Claude Code para usar a sua assinatura, ou use uma chave da API.".into())
+                } else if !s.logged_in {
+                    Err("Conecte o Claude em Preferências > IA.".into())
+                } else {
+                    Ok(ai::Brain::Subscription { workdir: self.claude_dir.clone() })
+                }
+            }
+            domain::settings::Engine::Api => ai::client(self.claude_key()).map(ai::Brain::Api),
+        }
+    }
+}
+
+/// Confere o login do Claude Code e avisa a interface.
+pub async fn refresh_claude(app: &tauri::AppHandle) -> ai::claude_code::Status {
+    let s = ai::claude_code::status().await;
+    *app.state::<AppState>().claude.lock().unwrap() = s.clone();
+    let _ = tauri::Emitter::emit(app, "claude-changed", s.clone());
+    s
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -80,12 +110,19 @@ pub fn run() {
                 api: Mutex::new(None),
                 stop: Mutex::new(None),
                 connection: Mutex::new(Connection { state: "connecting".into(), message: String::new() }),
+                claude: Mutex::new(Default::default()),
+                claude_login: tokio::sync::Mutex::new(None),
+                claude_dir: app.path().app_cache_dir()?.join("claude"),
             });
             tray::create(&handle)?;
             if !minimized {
                 tray::show_main(&handle);
             }
             updater::start(&handle);
+            let h2 = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                refresh_claude(&h2).await;
+            });
             tauri::async_runtime::spawn(async move {
                 let _ = slack::start(handle).await;
             });
@@ -122,6 +159,9 @@ pub fn run() {
             commands::set_paused,
             commands::set_claude_key,
             commands::diagnostics,
+            commands::claude_status,
+            commands::claude_login_start,
+            commands::claude_login_code,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Prosa");

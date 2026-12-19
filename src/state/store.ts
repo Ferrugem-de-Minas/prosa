@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errorText } from "../api/commands";
-import type { Activity, ConversationView, Message, Overview, SettingsView, UserView } from "../api/types";
+import type { Activity, ClaudeStatus, ConversationView, Message, Overview, SettingsView, UserView } from "../api/types";
 
 interface ThreadState {
   ts: string;
@@ -11,6 +11,7 @@ interface ThreadState {
 interface AppStore {
   overview: Overview | null;
   bootError: string | null;
+  claude: ClaudeStatus | null;
   conversations: ConversationView[];
   users: Record<string, UserView>;
   selectedId: string | null;
@@ -73,6 +74,7 @@ function applyReaction(list: Message[], ts: string, user: string, name: string, 
 export const useApp = create<AppStore>((set, get) => ({
   overview: null,
   bootError: null,
+  claude: null,
   conversations: [],
   users: {},
   selectedId: null,

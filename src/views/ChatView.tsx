@@ -56,7 +56,7 @@ function AutoToggle({ c }: { c: ConversationView }) {
 
   const toggle = async () => {
     if (!c.auto && !claudeReady) {
-      useApp.getState().notify("Configure a chave do Claude nas Preferências primeiro.", "error");
+      useApp.getState().notify("Conecte o Claude em Preferências > IA primeiro.", "error");
       useApp.setState({ settingsOpen: true });
       return;
     }

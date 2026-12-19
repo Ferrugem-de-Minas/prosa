@@ -161,11 +161,11 @@ impl Autopilot {
             instructions: &rule.instructions,
             transcript: &transcript,
         };
-        let client = match crate::ai::client(st.claude_key()) {
-            Ok(c) => c,
+        let brain = match st.brain() {
+            Ok(b) => b,
             Err(e) => return self.record(app, Activity { kind: ActivityKind::Error, reason: e, ..base }),
         };
-        let decision = match crate::ai::decide(&client, &ai.model, &ctx).await {
+        let decision = match crate::ai::decide(&brain, &ai.model, &ctx).await {
             Ok(d) => d,
             Err(e) => return self.record(app, Activity { kind: ActivityKind::Error, reason: e, ..base }),
         };

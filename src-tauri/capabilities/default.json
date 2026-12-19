@@ -30,6 +30,9 @@
     "allow-save-settings",
     "allow-set-paused",
     "allow-set-claude-key",
-    "allow-diagnostics"
+    "allow-diagnostics",
+    "allow-claude-status",
+    "allow-claude-login-start",
+    "allow-claude-login-code"
   ]
 }

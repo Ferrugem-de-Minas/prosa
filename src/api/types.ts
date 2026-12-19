@@ -89,7 +89,17 @@ export interface Activity {
   reason: string;
 }
 
+export type Engine = "subscription" | "api";
+
+export interface ClaudeStatus {
+  installed: boolean;
+  logged_in: boolean;
+  method: string;
+  email: string;
+}
+
 export interface AiSettings {
+  engine: Engine;
   model: string;
   paused: boolean;
   persona: string;
