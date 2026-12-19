@@ -34,6 +34,8 @@ pub struct Profile {
     pub real_name: String,
     pub title: String,
     pub image_72: String,
+    #[serde(deserialize_with = "loose")]
+    pub email: String,
 }
 
 impl User {
@@ -179,6 +181,35 @@ pub struct Count {
     pub has_unreads: bool,
 }
 
+/// Uma seção da barra lateral do Slack: os favoritos ou uma criada por você.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Section {
+    pub name: String,
+    pub stars: bool,
+    pub channels: Vec<String>,
+}
+
+/// Mensagem achada na busca.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Hit {
+    pub channel: String,
+    pub channel_name: String,
+    pub ts: String,
+    /// Preenchido quando a mensagem está dentro de uma thread.
+    pub thread_ts: String,
+    pub user: String,
+    pub username: String,
+    pub text: String,
+    pub permalink: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct HitPage {
+    pub hits: Vec<Hit>,
+    pub page: u32,
+    pub pages: u32,
+}
+
 /// Um pedaço do histórico e se há mensagens mais antigas.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -204,6 +235,10 @@ pub struct File {
     pub thumb_360: String,
     pub thumb_360_w: u32,
     pub thumb_360_h: u32,
+    pub url_private: String,
+    /// "slack_audio" nas mensagens de voz gravadas no Slack.
+    #[serde(deserialize_with = "loose")]
+    pub subtype: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

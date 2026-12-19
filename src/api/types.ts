@@ -43,6 +43,9 @@ export interface UserView {
   avatar: string;
   is_bot: boolean;
   deleted: boolean;
+  real_name: string;
+  handle: string;
+  email: string;
 }
 
 export interface Reaction {
@@ -60,6 +63,8 @@ export interface SlackFile {
   thumb_360: string;
   thumb_360_w: number;
   thumb_360_h: number;
+  url_private: string;
+  subtype: string;
 }
 
 export interface Attachment {
@@ -89,6 +94,35 @@ export interface Message {
 export interface HistoryPage {
   messages: Message[];
   has_more: boolean;
+}
+
+export interface Section {
+  name: string;
+  stars: boolean;
+  channels: string[];
+}
+
+export interface Hit {
+  channel: string;
+  channel_name: string;
+  ts: string;
+  thread_ts: string;
+  user: string;
+  username: string;
+  text: string;
+  permalink: string;
+}
+
+export interface HitPage {
+  hits: Hit[];
+  page: number;
+  pages: number;
+}
+
+export interface Recording {
+  url: string;
+  seconds: number;
+  silent: boolean;
 }
 
 export interface AutoRule {

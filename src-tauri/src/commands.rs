@@ -154,7 +154,101 @@ pub async fn list_emoji(st: State<'_, AppState>) -> R<std::collections::HashMap<
 
 #[tauri::command]
 pub async fn file_image(st: State<'_, AppState>, url: String) -> R<String> {
-    Ok(api(&st)?.image(&url).await?)
+    Ok(api(&st)?.media(&url, &["image/"]).await?)
+}
+
+#[tauri::command]
+pub async fn file_audio(st: State<'_, AppState>, url: String) -> R<String> {
+    Ok(api(&st)?.media(&url, &["audio/", "video/", "application/ogg"]).await?)
+}
+
+/// O histórico em volta de uma mensagem achada na busca. Não marca nada como lido.
+#[tauri::command]
+pub async fn messages_around(app: AppHandle, st: State<'_, AppState>, id: String, ts: String) -> R<HistoryPage> {
+    let page = api(&st)?.history_around(&id, &ts).await?;
+    st.ws.lock().unwrap().open = None;
+    meet(&app, &page.messages);
+    Ok(page)
+}
+
+#[tauri::command]
+pub async fn list_sections(st: State<'_, AppState>) -> R<Vec<Section>> {
+    Ok(api(&st)?.sections().await?)
+}
+
+#[tauri::command]
+pub async fn set_star(st: State<'_, AppState>, id: String, on: bool) -> R<()> {
+    Ok(api(&st)?.star(&id, on).await?)
+}
+
+/// Abre a conversa direta com alguém, mesmo que vocês nunca tenham conversado.
+#[tauri::command]
+pub async fn open_direct(st: State<'_, AppState>, user: String) -> R<ConversationView> {
+    let c = api(&st)?.open_direct(&user).await?;
+    let id = c.id.clone();
+    let mut ws = st.ws.lock().unwrap();
+    ws.add_conversation(c);
+    ws.view_of(&id, &|id| st.rules.get(id).is_some_and(|r| r.enabled)).ok_or_else(|| "Conversa não encontrada.".into())
+}
+
+/// Busca mensagens em tudo ou, com `scope`, numa conversa só.
+#[tauri::command]
+pub async fn search_messages(st: State<'_, AppState>, query: String, scope: Option<String>, page: u32) -> R<HitPage> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(HitPage::default());
+    }
+    let q = match &scope {
+        Some(id) => st.ws.lock().unwrap().scoped(query, id).ok_or("Conversa não encontrada.")?,
+        None => query.to_string(),
+    };
+    let mut found = api(&st)?.search(&q, page.max(1)).await?;
+    if let Some(id) = &scope {
+        found.hits.retain(|h| &h.channel == id);
+    }
+    Ok(found)
+}
+
+#[derive(Serialize)]
+pub struct Recording {
+    url: String,
+    seconds: f32,
+    silent: bool,
+}
+
+#[tauri::command]
+pub async fn audio_start(app: AppHandle, st: State<'_, AppState>) -> R<()> {
+    use crate::infra::recorder::Progress;
+    st.recorder.start(move |p| {
+        let _ = match p {
+            Progress::Level(l) => tauri::Emitter::emit(&app, "audio-level", l),
+            Progress::Ended => tauri::Emitter::emit(&app, "audio-ended", ()),
+        };
+    })
+}
+
+#[tauri::command]
+pub async fn audio_stop(st: State<'_, AppState>) -> R<Recording> {
+    use base64::Engine;
+    let c = st.recorder.stop().await?;
+    let url = format!("data:audio/wav;base64,{}", base64::engine::general_purpose::STANDARD.encode(&c.wav));
+    Ok(Recording { url, seconds: c.seconds, silent: c.peak < 0.005 })
+}
+
+#[tauri::command]
+pub async fn audio_cancel(st: State<'_, AppState>) -> R<()> {
+    st.recorder.cancel();
+    Ok(())
+}
+
+/// Envia a gravação. Se falhar, ela continua guardada para tentar de novo.
+#[tauri::command]
+pub async fn audio_send(st: State<'_, AppState>, id: String, thread_ts: Option<String>) -> R<()> {
+    let clip = st.recorder.clip().ok_or("Nenhuma gravação para enviar.")?;
+    st.pilot.human_spoke(&id);
+    api(&st)?.upload(&id, thread_ts.as_deref(), "mensagem-de-voz.wav", "Mensagem de voz", clip.wav).await?;
+    st.recorder.cancel();
+    Ok(())
 }
 
 #[tauri::command]

@@ -17,7 +17,11 @@ Você entra com a sua conta, conversa normalmente e, em cada conversa, pode liga
   - cartões de apps (Jira, GitHub, CI) e emojis próprios do workspace;
   - formatação do Slack (negrito, código, citações, links, emoji);
   - mensagens chegam em tempo real, com "fulano está digitando".
-- **Não lidas e menções** na lista (com filtro e busca por `Ctrl+K`), notificações do sistema para diretas e menções.
+  - favoritos e as suas seções do Slack na barra lateral, com a estrela no topo da conversa;
+  - mensagens de voz: grave, ouça antes e envie; as recebidas tocam na conversa.
+- **Busca:** `Ctrl+K` acha pessoas (nome, usuário, e-mail ou cargo), canais e mensagens;
+  `Ctrl+F` busca só na conversa aberta. Clicar no resultado leva até a mensagem.
+- **Não lidas e menções** na lista (com filtro), notificações do sistema para diretas e menções.
 - **Respostas automáticas por conversa**, com o botão no topo de cada conversa aberta:
   - o Claude espera alguns segundos (20 por padrão), junta mensagens seguidas e só responde se você não responder antes;
   - em canais, responde só quando mencionam você (dá para mudar);

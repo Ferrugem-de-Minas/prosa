@@ -186,11 +186,38 @@ impl SlackApi {
 
     /// Um pedaço do histórico; com `before`, o que veio antes dessa mensagem.
     pub async fn history_page(&self, channel: &str, limit: u32, before: Option<&str>) -> Result<HistoryPage, ApiError> {
-        let mut p = vec![("channel", channel.to_string()), ("limit", limit.to_string())];
+        let mut p = vec![];
         if let Some(ts) = before {
             p.push(("latest", ts.to_string()));
             p.push(("inclusive", "false".into()));
         }
+        self.history_raw(channel, limit, p).await
+    }
+
+    /// O histórico em volta de uma mensagem antiga: ela, as anteriores e as logo depois.
+    pub async fn history_around(&self, channel: &str, ts: &str) -> Result<HistoryPage, ApiError> {
+        let mut page =
+            self.history_raw(channel, 40, vec![("latest", ts.into()), ("inclusive", "true".into())]).await?;
+        // O Slack devolve as mais novas de um intervalo. Encolhe o intervalo até caber
+        // inteiro, para não ficar um buraco logo depois da mensagem.
+        let start: f64 = ts.parse().unwrap_or(0.0);
+        let mut span = 7.0 * 86400.0;
+        for _ in 0..7 {
+            let until = format!("{:.6}", start + span);
+            let p = vec![("oldest", ts.into()), ("latest", until), ("inclusive", "false".into())];
+            let after = self.history_raw(channel, 60, p).await?;
+            if !after.has_more {
+                page.messages.extend(after.messages);
+                break;
+            }
+            span /= 6.0;
+        }
+        Ok(page)
+    }
+
+    async fn history_raw(&self, channel: &str, limit: u32, extra: Vec<(&str, String)>) -> Result<HistoryPage, ApiError> {
+        let mut p = vec![("channel", channel.to_string()), ("limit", limit.to_string())];
+        p.extend(extra);
         let page: HistoryPage = self.get("conversations.history", &p).await?;
         let messages = page.messages.into_iter().rev().map(Message::prepared).collect();
         Ok(HistoryPage { messages, has_more: page.has_more })
@@ -220,6 +247,85 @@ impl SlackApi {
         Ok(r.user)
     }
 
+    /// Favoritos e seções da barra lateral. As seções são do cliente web; `stars.list` é o
+    /// caminho antigo. Cada um cobre a falta do outro, e só falha se os dois falharem.
+    pub async fn sections(&self) -> Result<Vec<Section>, ApiError> {
+        let count = [("count", "200".to_string())];
+        let (new, old) =
+            tokio::join!(self.get::<Value>("users.channelSections.list", &[]), self.get::<Value>("stars.list", &count));
+        if let (Err(e), Err(_)) = (&new, &old) {
+            return Err(e.clone());
+        }
+        Ok(merge_sections(&new.unwrap_or_default(), &old.unwrap_or_default()))
+    }
+
+    pub async fn star(&self, channel: &str, on: bool) -> Result<(), ApiError> {
+        let method = if on { "stars.add" } else { "stars.remove" };
+        match self.call(method, &[("channel", channel.into())]).await {
+            Err(ApiError::Slack(c)) if c == "already_starred" || c == "not_starred" => Ok(()),
+            r => r.map(|_| ()),
+        }
+    }
+
+    /// Abre (ou acha) a conversa direta com uma pessoa.
+    pub async fn open_direct(&self, user: &str) -> Result<Conversation, ApiError> {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct R {
+            channel: Conversation,
+        }
+        let r: R = self.get("conversations.open", &[("users", user.into()), ("return_im", "true".into())]).await?;
+        if r.channel.id.is_empty() {
+            return Err(ApiError::Shape("conversations.open sem id".into()));
+        }
+        Ok(Conversation { is_im: true, user: user.into(), ..r.channel })
+    }
+
+    /// Busca mensagens, das mais novas para as mais antigas.
+    pub async fn search(&self, query: &str, page: u32) -> Result<HitPage, ApiError> {
+        let p = [
+            ("query", query.to_string()),
+            ("sort", "timestamp".into()),
+            ("sort_dir", "desc".into()),
+            ("highlight", "false".into()),
+            ("count", "30".into()),
+            ("page", page.to_string()),
+        ];
+        let v: Value = self.get("search.messages", &p).await?;
+        Ok(read_hits(&v))
+    }
+
+    /// Envia um arquivo para a conversa: pede o endereço, manda os bytes e publica.
+    pub async fn upload(&self, channel: &str, thread_ts: Option<&str>, name: &str, title: &str, bytes: Vec<u8>) -> Result<(), ApiError> {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct R {
+            upload_url: String,
+            file_id: String,
+        }
+        let p = [("filename", name.to_string()), ("length", bytes.len().to_string())];
+        let r: R = self.get("files.getUploadURLExternal", &p).await?;
+        if r.file_id.is_empty() || !(is_slack_file(&r.upload_url) || r.upload_url.starts_with(&self.base)) {
+            return Err(ApiError::Shape("endereço de envio inesperado".into()));
+        }
+        // O endereço já vale como autorização: a sessão não vai junto.
+        self.http
+            .post(&r.upload_url)
+            .header("Content-Type", "application/octet-stream")
+            .timeout(Duration::from_secs(180))
+            .body(bytes)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| ApiError::Transport(e.to_string()))?;
+        let files = serde_json::json!([{ "id": r.file_id, "title": title }]).to_string();
+        let mut p = vec![("files", files), ("channel_id", channel.to_string())];
+        if let Some(t) = thread_ts.filter(|t| !t.is_empty()) {
+            p.push(("thread_ts", t.to_string()));
+        }
+        self.get::<Value>("files.completeUploadExternal", &p).await.map(|_| ())
+    }
+
     /// Emojis próprios do workspace: nome -> endereço da imagem, ou "alias:outro".
     pub async fn emoji(&self) -> Result<HashMap<String, String>, ApiError> {
         #[derive(serde::Deserialize, Default)]
@@ -231,13 +337,13 @@ impl SlackApi {
         Ok(r.emoji)
     }
 
-    /// Baixa uma imagem do Slack e devolve como data URL. Só aceita o servidor de arquivos
-    /// do Slack, porque a sessão vai junto no pedido.
-    pub async fn image(&self, url: &str) -> Result<String, ApiError> {
+    /// Baixa uma imagem ou áudio do Slack e devolve como data URL. Só aceita o servidor de
+    /// arquivos do Slack, porque a sessão vai junto no pedido.
+    pub async fn media(&self, url: &str, kinds: &[&str]) -> Result<String, ApiError> {
         use base64::Engine;
-        const MAX: usize = 10 * 1024 * 1024;
+        const MAX: usize = 30 * 1024 * 1024;
         if !is_slack_file(url) {
-            return Err(ApiError::Shape("endereço de imagem fora do Slack".into()));
+            return Err(ApiError::Shape("endereço de arquivo fora do Slack".into()));
         }
         let net = |e: reqwest::Error| ApiError::Transport(e.to_string());
         let res = self
@@ -250,8 +356,8 @@ impl SlackApi {
             .and_then(|r| r.error_for_status())
             .map_err(net)?;
         let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-        if !kind.starts_with("image/") || res.content_length().is_some_and(|n| n as usize > MAX) {
-            return Err(ApiError::Shape("não é uma imagem que dê para mostrar".into()));
+        if !kinds.iter().any(|k| kind.starts_with(k)) || res.content_length().is_some_and(|n| n as usize > MAX) {
+            return Err(ApiError::Shape("este arquivo não dá para mostrar aqui".into()));
         }
         let bytes = res.bytes().await.map_err(net)?;
         Ok(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
@@ -337,6 +443,57 @@ impl SlackApi {
 pub const USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36";
 
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+fn merge_sections(new: &Value, old: &Value) -> Vec<Section> {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let mut stars: Vec<String> = list(&old["items"])
+        .iter()
+        .filter(|i| matches!(i["type"].as_str(), Some("channel" | "group" | "im" | "mpim")))
+        .map(|i| text(&i["channel"]))
+        .collect();
+    let mut own = Vec::new();
+    for s in list(&new["channel_sections"]) {
+        let ids: Vec<String> = list(&s["channel_ids_page"]["channel_ids"]).iter().map(text).collect();
+        match s["type"].as_str() {
+            Some("stars") => stars.extend(ids),
+            Some("standard") => own.push(Section { name: text(&s["name"]), stars: false, channels: ids }),
+            _ => {}
+        }
+    }
+    stars.retain(|s| !s.is_empty());
+    stars.sort();
+    stars.dedup();
+    let mut out = vec![Section { name: "Favoritos".into(), stars: true, channels: stars }];
+    out.extend(own);
+    out
+}
+
+fn read_hits(v: &Value) -> HitPage {
+    let m = &v["messages"];
+    let number = |k: &str| m["paging"][k].as_u64().unwrap_or(1) as u32;
+    let hits = m["matches"].as_array().into_iter().flatten().map(|h| {
+        let permalink = text(&h["permalink"]);
+        let thread_ts = url::Url::parse(&permalink)
+            .ok()
+            .and_then(|u| u.query_pairs().find(|(k, _)| k == "thread_ts").map(|(_, v)| v.into_owned()))
+            .unwrap_or_default();
+        Hit {
+            channel: text(&h["channel"]["id"]),
+            channel_name: text(&h["channel"]["name"]),
+            ts: text(&h["ts"]),
+            thread_ts,
+            user: text(&h["user"]),
+            username: text(&h["username"]),
+            text: text(&h["text"]),
+            permalink,
+        }
+    });
+    HitPage { hits: hits.collect(), page: number("page"), pages: number("pages") }
+}
+
 fn is_slack_file(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("files.slack.com") && u.port().is_none())
 }
@@ -372,6 +529,29 @@ mod tests {
         ] {
             assert!(!is_slack_file(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn junta_favoritos_dos_dois_lugares() {
+        let new = json!({"channel_sections": [
+            {"type": "stars", "name": "", "channel_ids_page": {"channel_ids": ["C1", "C2"]}},
+            {"type": "standard", "name": "Squad", "channel_ids_page": {"channel_ids": ["C3"]}},
+            {"type": "channels", "name": "", "channel_ids_page": {"channel_ids": ["C9"]}}]});
+        let old = json!({"items": [{"type": "channel", "channel": "C2"}, {"type": "im", "channel": "D1"},
+            {"type": "message", "channel": "C8", "message": {}}]});
+        let s = merge_sections(&new, &old);
+        assert_eq!(s[0].channels, ["C1", "C2", "D1"]);
+        assert_eq!((s.len(), s[1].name.as_str(), s[1].channels.as_slice()), (2, "Squad", &["C3".to_string()][..]));
+        assert_eq!(merge_sections(&Value::Null, &old)[0].channels, ["C2", "D1"]);
+    }
+
+    #[test]
+    fn le_a_busca() {
+        let p = read_hits(&json!({"messages": {"paging": {"page": 1, "pages": 4}, "matches": [
+            {"ts": "2.0", "text": "oi", "user": null, "username": "jenkins", "channel": {"id": "C1", "name": "geral"},
+             "permalink": "https://x.slack.com/archives/C1/p2?thread_ts=1.0&cid=C1"}]}}));
+        assert_eq!((p.page, p.pages, p.hits[0].thread_ts.as_str(), p.hits[0].user.as_str()), (1, 4, "1.0", ""));
+        assert!(read_hits(&json!({})).hits.is_empty());
     }
 
     #[test]

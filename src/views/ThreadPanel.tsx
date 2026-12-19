@@ -22,7 +22,7 @@ export function ThreadPanel({ channel }: { channel: string }) {
           <span className="spinner" />
         </div>
       ) : (
-        <MessageList messages={thread.messages} inThread channel={channel} />
+        <MessageList messages={thread.messages} inThread channel={channel} focus={thread.focus} />
       )}
       <Composer channel={channel} threadTs={thread.ts} placeholder="Responder na thread" />
     </aside>

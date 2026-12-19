@@ -3,6 +3,7 @@ import { api, errorText } from "../api/commands";
 import type { Attachment, Message } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { Emoji, EmojiPicker } from "../components/Emoji";
+import { FileAudio, isAudio } from "../components/FileAudio";
 import { FileImage, FileLink } from "../components/FileImage";
 import { Icon } from "../components/Icon";
 import { dayLabel, sameDay, time } from "../lib/format";
@@ -32,13 +33,16 @@ interface Props {
   hasMore?: boolean;
   loadingOlder?: boolean;
   onOlder?: () => void;
+  /** Mensagem a mostrar no meio da tela e destacar. */
+  focus?: string;
 }
 
 /** Mensagens agrupadas: mesmo autor em menos de 5 minutos não repete nome e foto. */
-export function MessageList({ messages, channel, inThread = false, hasMore = false, loadingOlder = false, onOlder }: Props) {
+export function MessageList({ messages, channel, inThread = false, hasMore = false, loadingOlder = false, onOlder, focus }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const stick = useRef(!focus);
+  const focused = useRef(false);
   const before = useRef({ first: "", height: 0 });
   const [away, setAway] = useState(false);
   const [picker, setPicker] = useState<{ ts: string; at: DOMRect } | null>(null);
@@ -54,8 +58,15 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
     // Entraram mensagens antigas em cima: continua mostrando o que você estava lendo.
     if (old.first && first !== old.first && messages.some((m) => m.ts === old.first)) el.scrollTop += el.scrollHeight - old.height;
     else if (stick.current) el.scrollTop = el.scrollHeight;
+    if (focus && !focused.current) {
+      const target = el.querySelector(`[data-ts="${CSS.escape(focus)}"]`);
+      if (target) {
+        focused.current = true;
+        el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
+      }
+    }
     before.current = { first, height: el.scrollHeight };
-  }, [messages]);
+  }, [messages, focus]);
 
   // Campo crescendo, janela mudando de tamanho: quem está no fim continua no fim.
   useEffect(() => {
@@ -139,7 +150,7 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
                 {SYSTEM.has(m.subtype) ? (
                   <div className="system">{render(parse(m.text), names)}</div>
                 ) : (
-                  <article className={`msg ${grouped ? "grouped" : ""} ${auto ? "auto" : ""}`}>
+                  <article data-ts={m.ts} className={`msg ${m.ts === focus ? "focus" : ""} ${grouped ? "grouped" : ""} ${auto ? "auto" : ""}`}>
                     <div className="msg-gutter">
                       {grouped ? <span className="msg-time-hover">{time(m.ts)}</span> : <Avatar id={m.user || m.bot_id} name={name} url={user?.avatar} />}
                     </div>
@@ -165,7 +176,9 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
                       ))}
                       {m.files.length > 0 && (
                         <div className="files">
-                          {m.files.map((f) => (f.thumb_360 ? <FileImage key={f.id} file={f} /> : <FileLink key={f.id} file={f} />))}
+                          {m.files.map((f) =>
+                            isAudio(f) ? <FileAudio key={f.id} file={f} /> : f.thumb_360 ? <FileImage key={f.id} file={f} /> : <FileLink key={f.id} file={f} />,
+                          )}
                         </div>
                       )}
                       {m.reactions.length > 0 && (
@@ -210,7 +223,8 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
           })}
         </div>
       </div>
-      {away && (
+      {/* Vendo o passado, quem leva ao presente é a barra acima do campo. */}
+      {away && (inThread || !focus) && (
         <button className="to-end" onClick={() => box.current?.scrollTo({ top: box.current.scrollHeight })}>
           <Icon name="arrowDown" size={14} /> Mais recentes
         </button>

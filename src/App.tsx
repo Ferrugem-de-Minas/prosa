@@ -9,6 +9,7 @@ import { ActivityPanel } from "./views/ActivityPanel";
 import { ChatView } from "./views/ChatView";
 import { LoginView } from "./views/LoginView";
 import { RuleDialog } from "./views/RuleDialog";
+import { SearchDialog } from "./views/SearchDialog";
 import { SettingsDialog } from "./views/SettingsDialog";
 import { Sidebar } from "./views/Sidebar";
 import { Welcome } from "./views/Welcome";
@@ -23,6 +24,7 @@ async function init() {
     await st.refreshSettings();
     if (useApp.getState().overview?.connection.state !== "signed_out") await st.loadWorkspace();
     loadEmoji();
+    if (useApp.getState().overview?.connection.state === "online") st.loadSections();
   } catch (e) {
     // Sem a visão geral não há o que mostrar: a tela de início explica e deixa tentar de novo.
     if (!useApp.getState().overview) useApp.setState({ bootError: errorText(e) });
@@ -30,6 +32,7 @@ async function init() {
   }
 }
 
+let sectionsTimer: ReturnType<typeof setTimeout> | undefined;
 let emojiTeam = "";
 
 /** Emojis próprios do workspace, uma vez por conta. Sem eles aparece o :nome:. */
@@ -47,9 +50,9 @@ async function loadEmoji() {
 
 /** Avisa o Slack que você viu o que chegou na conversa aberta, se a janela está em foco. */
 function markSeen(channel: string | null) {
-  const { selectedId, messages } = useApp.getState();
+  const { selectedId, messages, past } = useApp.getState();
   const last = messages[messages.length - 1];
-  if (channel && channel === selectedId && last && document.hasFocus()) api.markRead(channel, last.ts).catch(() => {});
+  if (channel && !past && channel === selectedId && last && document.hasFocus()) api.markRead(channel, last.ts).catch(() => {});
 }
 
 export default function App() {
@@ -62,7 +65,10 @@ export default function App() {
     const unlisten = [
       listen<Connection>("slack-connection", (e) => {
         useApp.setState((st) => ({ overview: st.overview && { ...st.overview, connection: e.payload } }));
-        if (e.payload.state === "online") s().refreshOverview();
+        if (e.payload.state === "online") {
+          s().refreshOverview();
+          s().loadSections();
+        }
         if (e.payload.state === "signed_out") s().refreshOverview();
       }),
       listen("conversations-changed", () => {
@@ -91,6 +97,10 @@ export default function App() {
           });
         }, 5200);
       }),
+      listen("sections-changed", () => {
+        clearTimeout(sectionsTimer);
+        sectionsTimer = setTimeout(() => s().loadSections(), 800);
+      }),
       listen<Activity>("ai-activity", (e) => s().onActivity(e.payload)),
       listen("settings-changed", () => s().refreshSettings()),
       listen<ClaudeStatus>("claude-changed", (e) => {
@@ -107,10 +117,10 @@ export default function App() {
     }
     const onFocus = () => markSeen(s().selectedId);
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        document.querySelector<HTMLInputElement>(".search input")?.select();
-      }
+      const key = e.ctrlKey || e.metaKey ? e.key.toLowerCase() : "";
+      if ((key !== "k" && key !== "f") || s().overview?.connection.state === "signed_out") return;
+      e.preventDefault();
+      useApp.setState({ search: { scope: key === "f" ? s().selectedId : null } });
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("keydown", onKey);
@@ -147,6 +157,7 @@ export default function App() {
       </main>
       {panel === "activity" && <ActivityPanel />}
       <RuleDialog />
+      <SearchDialog />
       <SettingsDialog />
       <Toast />
     </div>

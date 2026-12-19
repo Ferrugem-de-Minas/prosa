@@ -146,6 +146,9 @@ async fn pump(app: AppHandle, mut rx: mpsc::UnboundedReceiver<RtmEvent>) {
                     }
                 }
             }
+            RtmEvent::SectionsChanged => {
+                let _ = app.emit("sections-changed", ());
+            }
             RtmEvent::Unknown(kind) => st.health.unknown_event(&kind),
         }
     }

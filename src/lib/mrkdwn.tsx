@@ -92,6 +92,33 @@ function angle(body: string): Token {
   return { t: "link", url: unescape(target), label: unescape(label ?? target.replace(/^mailto:/, "")) };
 }
 
+/** Só o texto, numa linha, para prévias. */
+export function toText(tokens: Token[], names: Names): string {
+  return tokens
+    .map((tok) => {
+      switch (tok.t) {
+        case "br":
+          return " ";
+        case "bold":
+        case "italic":
+        case "strike":
+        case "quote":
+          return toText(tok.c, names);
+        case "user":
+          return `@${names.user(tok.id)}`;
+        case "channel":
+          return `#${tok.name || names.channel(tok.id)}`;
+        case "link":
+          return tok.label;
+        case "emoji":
+          return tok.v || `:${tok.name}:`;
+        default:
+          return tok.v;
+      }
+    })
+    .join("");
+}
+
 export function render(tokens: Token[], names: Names): ReactNode[] {
   return tokens.map((tok, i) => {
     switch (tok.t) {

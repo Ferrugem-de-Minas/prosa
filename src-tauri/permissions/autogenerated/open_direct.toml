@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-direct"
+description = "Enables the open_direct command without any pre-configured scope."
+commands.allow = ["open_direct"]
+
+[[permission]]
+identifier = "deny-open-direct"
+description = "Denies the open_direct command without any pre-configured scope."
+commands.deny = ["open_direct"]

@@ -22,6 +22,8 @@ pub enum RtmEvent {
     Reaction { channel: String, ts: String, user: String, name: String, added: bool },
     /// Entrou ou saiu de conversas: recarregar a lista.
     ConversationsChanged,
+    /// Favoritos ou seções da barra lateral mudaram em outro lugar.
+    SectionsChanged,
     /// Tipo que não tratamos; útil para o diagnóstico da automanutenção.
     Unknown(String),
 }
@@ -57,6 +59,8 @@ pub fn parse(text: &str) -> Option<RtmEvent> {
         },
         "channel_joined" | "channel_left" | "group_joined" | "group_left" | "im_created" | "im_open" | "mpim_open"
         | "mpim_joined" | "channel_archive" | "channel_rename" | "group_rename" => RtmEvent::ConversationsChanged,
+        "star_added" | "star_removed" => RtmEvent::SectionsChanged,
+        k if k.starts_with("channel_section") => RtmEvent::SectionsChanged,
         "pong" | "presence_change" | "reconnect_url" | "desktop_notification" | "dnd_updated_user" | "user_change"
         | "pref_change" | "emoji_changed" | "thread_marked" | "update_thread_state" | "badge_counts_updated"
         | "hidden_channels_changed" | "member_joined_channel" | "member_left_channel" | "user_huddle_changed"

@@ -3,9 +3,11 @@ import { api, errorText } from "../api/commands";
 import { Avatar } from "../components/Avatar";
 import { EmojiPicker } from "../components/Emoji";
 import { Icon, type IconName } from "../components/Icon";
-import { encodeMentions, matchUsers, mentionAt } from "../lib/compose";
+import { encodeMentions, mentionAt } from "../lib/compose";
 import { emoji } from "../lib/emoji";
+import { searchPeople } from "../lib/search";
 import { useApp } from "../state/store";
+import { VoiceRecorder } from "./VoiceRecorder";
 
 /** Rascunhos por conversa (e thread), enquanto o app está aberto. */
 const drafts = new Map<string, string>();
@@ -31,6 +33,7 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
   const picked = useRef(new Map<string, string>());
   const claudeReady = useApp((s) => s.overview?.claude_ready ?? false);
   const users = useApp((s) => s.users);
+  const recording = useApp((s) => s.recording);
   const typing = useApp((s) => s.typing[channel]);
   const typer = useApp((s) => (typing ? s.users[typing.user]?.name : undefined));
 
@@ -42,6 +45,17 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
 
   useEffect(() => box.current?.focus(), []);
 
+  const closeVoice = () => {
+    if (useApp.getState().recording === draftKey) useApp.setState({ recording: null });
+  };
+  // Sair da conversa encerra a gravação dela.
+  useEffect(
+    () => () => {
+      if (useApp.getState().recording === draftKey) useApp.setState({ recording: null });
+    },
+    [draftKey],
+  );
+
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -51,7 +65,7 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
 
   const mention = mentionAt(text, caret);
   const query = mention && mention.start !== dismissed ? mention.query : null;
-  const people = useMemo(() => (query === null ? [] : matchUsers(Object.values(users), query)), [users, query]);
+  const people = useMemo(() => (query === null ? [] : searchPeople(Object.values(users), query, undefined, 7)), [users, query]);
   const active = Math.min(choice, people.length - 1);
 
   /** Troca o trecho e deixa a seleção em [from, to]. */
@@ -94,6 +108,7 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
       await api.send(channel, t, threadTs);
       setText("");
       picked.current.clear();
+      if (!threadTs) useApp.getState().backToPresent();
     } catch (e) {
       useApp.getState().notify(errorText(e), "error");
     } finally {
@@ -162,7 +177,12 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
           ))}
         </ul>
       )}
-      <div className={`composer ${thinking ? "thinking" : ""}`}>
+      {recording === draftKey && (
+        <div className="composer">
+          <VoiceRecorder channel={channel} threadTs={threadTs} onClose={closeVoice} />
+        </div>
+      )}
+      <div className={`composer ${thinking ? "thinking" : ""}`} hidden={recording === draftKey}>
         <div className="composer-format">
           {FORMATS.map((f) => (
             <button key={f.mark} className="icon-btn" title={f.label} aria-label={f.label} onMouseDown={(e) => e.preventDefault()} onClick={() => wrap(f.mark)}>
@@ -191,6 +211,15 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
           </button>
           <button className="icon-btn" title="Mencionar alguém" aria-label="Mencionar alguém" onClick={() => insert(caret > 0 && !/\s$/.test(text.slice(0, caret)) ? " @" : "@")}>
             <Icon name="at" size={17} />
+          </button>
+          <button
+            className="icon-btn"
+            title={recording ? "Já há uma gravação aberta" : "Gravar mensagem de voz"}
+            aria-label="Gravar mensagem de voz"
+            disabled={!!recording}
+            onClick={() => useApp.setState({ recording: draftKey })}
+          >
+            <Icon name="mic" size={17} />
           </button>
           <span className="spacer" />
           <button

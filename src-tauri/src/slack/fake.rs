@@ -45,9 +45,12 @@ async fn serve_http(listener: TcpListener, ws_port: u16, seen: Arc<Mutex<Seen>>)
             let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
             let method = path.trim_start_matches("/api/").to_string();
             let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+            let host = text.lines().find_map(|l| l.to_lowercase().strip_prefix("host: ").map(str::to_string)).unwrap_or_default();
             let cookie = text.lines().find_map(|l| l.strip_prefix("cookie: ").or(l.strip_prefix("Cookie: "))).unwrap_or("").to_string();
             seen.lock().unwrap().calls.push((method.clone(), body.clone(), cookie.clone()));
-            let reply = if !body.contains("token=xoxc-teste") || cookie != "d=xoxd-teste" {
+            let reply = if method.starts_with("/upload/") {
+                "OK".to_string()
+            } else if !body.contains("token=xoxc-teste") || cookie != "d=xoxd-teste" {
                 r#"{"ok":false,"error":"invalid_auth"}"#.to_string()
             } else {
                 match method.as_str() {
@@ -55,6 +58,8 @@ async fn serve_http(listener: TcpListener, ws_port: u16, seen: Arc<Mutex<Seen>>)
                     "conversations.history" => r#"{"ok":true,"messages":[{"ts":"2.0","user":"U2","text":"segunda"},{"ts":"1.0","user":"U1","text":"primeira"}]}"#.into(),
                     "chat.postMessage" => r#"{"ok":true,"channel":"D1","ts":"3.0","message":{"ts":"3.0","user":"U1","text":"enviada"}}"#.into(),
                     "rtm.connect" => format!(r#"{{"ok":true,"url":"ws://127.0.0.1:{ws_port}/ws"}}"#),
+                    "files.getUploadURLExternal" => format!(r#"{{"ok":true,"file_id":"F9","upload_url":"http://{host}/upload/F9"}}"#),
+                    "files.completeUploadExternal" => r#"{"ok":true,"files":[{"id":"F9"}]}"#.into(),
                     "conversations.mark" => r#"{"ok":true}"#.into(),
                     _ => r#"{"ok":false,"error":"unknown_method"}"#.into(),
                 }
@@ -118,6 +123,15 @@ async fn cliente_de_ponta_a_ponta() {
         let (_, body, cookie) = s.calls.iter().find(|c| c.0 == "chat.postMessage").unwrap();
         assert_eq!(cookie, "d=xoxd-teste");
         assert!(body.contains("thread_ts=1.0") && body.contains("channel=D1") && body.contains("%C3%A7"), "{body}");
+    }
+
+    api.upload("D1", Some("1.0"), "voz.wav", "Mensagem de voz", b"RIFFsom".to_vec()).await.unwrap();
+    {
+        let s = seen.lock().unwrap();
+        let (_, body, cookie) = s.calls.iter().find(|c| c.0 == "/upload/F9").unwrap();
+        assert_eq!((body.as_str(), cookie.as_str()), ("RIFFsom", ""), "os bytes vão sem a sessão");
+        let (_, body, _) = s.calls.iter().find(|c| c.0 == "files.completeUploadExternal").unwrap();
+        assert!(body.contains("F9") && body.contains("channel_id=D1") && body.contains("thread_ts=1.0"), "{body}");
     }
 
     let bad = SlackApi::new(&base, Credentials { token: "xoxc-outro".into(), cookie: "xoxd-teste".into() });

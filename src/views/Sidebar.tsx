@@ -9,7 +9,7 @@ import { useApp } from "../state/store";
 export function Sidebar() {
   const overview = useApp((s) => s.overview);
   const conversations = useApp((s) => s.conversations);
-  const filter = useApp((s) => s.filter);
+  const sections = useApp((s) => s.sections);
   const unseen = useApp((s) => s.unseenActivity);
   const panel = useApp((s) => s.panel);
   const settings = useApp((s) => s.settings);
@@ -19,20 +19,26 @@ export function Sidebar() {
   const selectedId = useApp((s) => s.selectedId);
   const [onlyUnread, setOnlyUnread] = useState(false);
 
-  const { channels, directs, autoCount } = useMemo(() => {
-    const f = filter.trim().toLowerCase();
+  const { own, channels, directs, empty, autoCount } = useMemo(() => {
     const list = conversations.filter((c) => {
-      if (f) return c.name.toLowerCase().includes(f);
       if (c.id === selectedId || c.unread > 0) return true;
       // Diretas com quem já saiu da empresa só aparecem na busca.
       return !onlyUnread && !(c.kind === "direct" && users[c.user]?.deleted);
     });
-    const channels = list.filter((c) => c.kind === "channel").sort((a, b) => a.name.localeCompare(b.name));
-    const directs = list
+    // Cada conversa aparece uma vez, como no Slack: favoritos, depois as suas seções, depois o resto.
+    const placed = new Set<string>();
+    const own = sections.map((s) => {
+      const items = list.filter((c) => s.channels.includes(c.id) && !placed.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
+      items.forEach((c) => placed.add(c.id));
+      return { name: s.name, items };
+    });
+    const rest = list.filter((c) => !placed.has(c.id));
+    const channels = rest.filter((c) => c.kind === "channel").sort((a, b) => a.name.localeCompare(b.name));
+    const directs = rest
       .filter((c) => c.kind !== "channel")
       .sort((a, b) => parseFloat(b.last_ts || "0") - parseFloat(a.last_ts || "0") || a.name.localeCompare(b.name));
-    return { channels, directs, autoCount: conversations.filter((c) => c.auto).length };
-  }, [conversations, filter, users, selectedId, onlyUnread]);
+    return { own, channels, directs, empty: !list.length, autoCount: conversations.filter((c) => c.auto).length };
+  }, [conversations, sections, users, selectedId, onlyUnread]);
 
   const togglePause = async () => {
     try {
@@ -58,23 +64,11 @@ export function Sidebar() {
         </div>
       </header>
 
-      <label className="search">
+      <button className="search" onClick={() => useApp.setState({ search: { scope: null } })}>
         <Icon name="search" size={14} />
-        <input
-          placeholder="Buscar conversa"
-          value={filter}
-          onChange={(e) => useApp.setState({ filter: e.target.value })}
-          onKeyDown={(e) => {
-            const first = channels[0] ?? directs[0];
-            if (e.key === "Enter" && filter.trim() && first) {
-              useApp.getState().select(first.id);
-              useApp.setState({ filter: "" });
-            } else if (e.key === "Escape") useApp.setState({ filter: "" });
-          }}
-          spellCheck={false}
-        />
+        <span>Buscar pessoas, canais…</span>
         <kbd>Ctrl K</kbd>
-      </label>
+      </button>
       <div className="side-filter" role="group" aria-label="Filtrar conversas">
         <button aria-pressed={!onlyUnread} onClick={() => setOnlyUnread(false)}>
           Todas
@@ -102,11 +96,12 @@ export function Sidebar() {
       )}
 
       <div className="lists">
-        <Section title="Canais" items={channels} full={!!filter.trim()} />
-        <Section title="Mensagens diretas" items={directs} limit={20} full={!!filter.trim()} />
-        {conversations.length > 0 && channels.length + directs.length === 0 && (
-          <p className="side-empty">{filter.trim() ? `Nada com “${filter}”.` : "Tudo lido por aqui."}</p>
-        )}
+        {own.map((s, i) => (
+          <Section key={`${i}:${s.name}`} title={s.name} items={s.items} />
+        ))}
+        <Section title="Canais" items={channels} />
+        <Section title="Mensagens diretas" items={directs} limit={20} />
+        {conversations.length > 0 && empty && <p className="side-empty">Tudo lido por aqui.</p>}
       </div>
 
       <footer className="side-foot">
@@ -126,7 +121,7 @@ export function Sidebar() {
 }
 
 /** Seção que recolhe. Recolhida ou cortada em `limit`, nunca esconde não lidas nem a aberta. */
-function Section({ title, items, limit = Infinity, full }: { title: string; items: ConversationView[]; limit?: number; full: boolean }) {
+function Section({ title, items, limit = Infinity }: { title: string; items: ConversationView[]; limit?: number }) {
   const key = `prosa.recolhida.${title}`;
   const [closed, setClosed] = useState(() => localStorage.getItem(key) === "1");
   const [all, setAll] = useState(false);
@@ -136,7 +131,7 @@ function Section({ title, items, limit = Infinity, full }: { title: string; item
     localStorage.setItem(key, closed ? "0" : "1");
     setClosed(!closed);
   };
-  const shown = full ? items : items.filter((c, i) => (!closed && (all || i < limit)) || c.unread > 0 || c.id === selectedId);
+  const shown = items.filter((c, i) => (!closed && (all || i < limit)) || c.unread > 0 || c.id === selectedId);
   return (
     <section className="section">
       <button className={`section-head ${closed ? "closed" : ""}`} onClick={toggle} aria-expanded={!closed}>
@@ -147,7 +142,7 @@ function Section({ title, items, limit = Infinity, full }: { title: string; item
           <Row key={c.id} c={c} />
         ))}
       </ul>
-      {!full && !closed && items.length > limit && (
+      {!closed && items.length > limit && (
         <button className="row more" onClick={() => setAll(!all)}>
           {all ? "Mostrar menos" : `Mostrar todas (${items.length})`}
         </button>

@@ -27,6 +27,10 @@ pub struct UserView {
     pub title: String,
     pub avatar: String,
     pub is_bot: bool,
+    pub real_name: String,
+    /// O @usuário do Slack.
+    pub handle: String,
+    pub email: String,
     /// Saiu da empresa: o nome ainda aparece nas mensagens antigas.
     pub deleted: bool,
 }
@@ -88,6 +92,23 @@ impl Workspace {
             .collect();
     }
 
+    pub fn add_conversation(&mut self, c: Conversation) {
+        self.conversations.entry(c.id.clone()).or_insert(c);
+    }
+
+    /// Limita uma busca a uma conversa, do jeito que o Slack escreve (`in:`).
+    pub fn scoped(&self, query: &str, id: &str) -> Option<String> {
+        let c = self.conversations.get(id)?;
+        let place = match c.kind() {
+            ConversationKind::Direct => match self.users.get(&c.user) {
+                Some(u) if !u.name.is_empty() => format!("@{}", u.name),
+                _ => format!("<@{}>", c.user),
+            },
+            _ => c.name.clone(),
+        };
+        Some(format!("{query} in:{place}"))
+    }
+
     pub fn conversation(&self, id: &str) -> Option<&Conversation> {
         self.conversations.get(id)
     }
@@ -106,6 +127,9 @@ impl Workspace {
                 avatar: u.profile.image_72.clone(),
                 is_bot: u.is_bot,
                 deleted: u.deleted,
+                real_name: if u.profile.real_name.is_empty() { u.real_name.clone() } else { u.profile.real_name.clone() },
+                handle: u.name.clone(),
+                email: u.profile.email.clone(),
             })
             .collect()
     }
@@ -287,6 +311,15 @@ mod tests {
         let names: Vec<_> = v.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["Ana", "ana, bia, carlos", "geral"], "canal entra mesmo sem is_member; arquivado fica de fora");
         assert!(v[0].auto);
+    }
+
+    #[test]
+    fn busca_dentro_da_conversa() {
+        let w = ws();
+        assert_eq!(w.scoped("deploy", "C1").unwrap(), "deploy in:geral");
+        assert_eq!(w.scoped("deploy", "D1").unwrap(), "deploy in:@ana");
+        assert_eq!(w.scoped("deploy", "G1").unwrap(), "deploy in:mpdm-ana--bia--carlos-1");
+        assert_eq!(w.scoped("deploy", "C404"), None);
     }
 
     #[test]

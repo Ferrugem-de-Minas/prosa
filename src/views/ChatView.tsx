@@ -15,6 +15,8 @@ export function ChatView({ c }: { c: ConversationView }) {
   const loadingOlder = useApp((s) => s.loadingOlder);
   const loadOlder = useApp((s) => s.loadOlder);
   const thread = useApp((s) => s.thread);
+  const past = useApp((s) => s.past);
+  const starred = useApp((s) => s.sections.some((x) => x.stars && x.channels.includes(c.id)));
   const user = useApp((s) => (c.kind === "direct" ? s.users[c.user] : undefined));
   const placeholder = c.kind === "channel" ? `Mensagem em #${c.name}` : `Mensagem para ${c.name}`;
 
@@ -35,7 +37,21 @@ export function ChatView({ c }: { c: ConversationView }) {
               {(c.topic || user?.title) && <p>{c.topic || user?.title}</p>}
             </div>
           </div>
-          <AutoToggle c={c} />
+          <div className="chat-tools">
+            <button
+              className={`icon-btn ${starred ? "starred" : ""}`}
+              title={starred ? "Tirar dos favoritos" : "Favoritar"}
+              aria-label="Favorito"
+              aria-pressed={starred}
+              onClick={() => useApp.getState().toggleStar(c.id)}
+            >
+              <Icon name="star" size={17} />
+            </button>
+            <button className="icon-btn" title="Buscar nesta conversa (Ctrl+F)" aria-label="Buscar nesta conversa" onClick={() => useApp.setState({ search: { scope: c.id } })}>
+              <Icon name="search" size={16} />
+            </button>
+            <AutoToggle c={c} />
+          </div>
         </header>
         {c.auto && <AutoBanner c={c} />}
         {loading ? (
@@ -43,7 +59,12 @@ export function ChatView({ c }: { c: ConversationView }) {
             <span className="spinner" /> Carregando mensagens…
           </div>
         ) : (
-          <MessageList key={`lista:${c.id}`} messages={messages} channel={c.id} hasMore={hasMore} loadingOlder={loadingOlder} onOlder={loadOlder} />
+          <MessageList key={`lista:${c.id}:${past ?? ""}`} focus={past ?? undefined} messages={messages} channel={c.id} hasMore={hasMore} loadingOlder={loadingOlder} onOlder={loadOlder} />
+        )}
+        {past && !loading && (
+          <button className="past-bar" onClick={() => useApp.getState().backToPresent()}>
+            Você está vendo mensagens antigas. <b>Ir para as mais recentes</b> <Icon name="arrowDown" size={13} />
+          </button>
         )}
         <Composer key={`campo:${c.id}`} channel={c.id} placeholder={placeholder} />
       </section>
