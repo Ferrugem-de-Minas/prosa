@@ -147,6 +147,7 @@ pub fn run() {
             commands::logout,
             commands::list_conversations,
             commands::list_users,
+            commands::list_groups,
             commands::open_conversation,
             commands::close_conversation,
             commands::thread,

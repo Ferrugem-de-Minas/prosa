@@ -15,13 +15,15 @@ const QUICK = ["+1", "white_check_mark", "eyes"];
 
 export function useNames(): Names {
   const users = useApp((s) => s.users);
+  const groups = useApp((s) => s.groups);
   const conversations = useApp((s) => s.conversations);
   return useMemo(
     () => ({
       user: (id: string) => users[id]?.name ?? id,
+      group: (id: string) => groups[id],
       channel: (id: string) => conversations.find((c) => c.id === id)?.name ?? id,
     }),
-    [users, conversations],
+    [users, groups, conversations],
   );
 }
 

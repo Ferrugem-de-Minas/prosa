@@ -96,6 +96,13 @@ export interface HistoryPage {
   has_more: boolean;
 }
 
+/** Grupo de usuários: o @ que chama várias pessoas de uma vez. */
+export interface Group {
+  id: string;
+  name: string;
+  handle: string;
+}
+
 export interface Section {
   name: string;
   stars: boolean;

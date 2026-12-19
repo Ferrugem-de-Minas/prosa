@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inline, parse } from "./mrkdwn";
+import { inline, parse, toText } from "./mrkdwn";
 
 describe("mrkdwn", () => {
   it("menções, links e canais", () => {
@@ -41,5 +41,10 @@ describe("mrkdwn", () => {
 
   it("especiais", () => {
     expect(inline("<!here> atenção")[0]).toEqual({ t: "special", v: "@here" });
+  });
+
+  it("grupos de usuários", () => {
+    const names = { user: (id: string) => id, channel: (id: string) => id, group: (id: string) => (id === "S1" ? { handle: "dados", name: "Time de Dados" } : undefined) };
+    expect(toText(parse("<!subteam^S1> <!subteam^S2|@vendas> <!subteam^S3>"), names)).toBe("@dados @vendas @grupo");
   });
 });

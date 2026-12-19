@@ -39,6 +39,7 @@ pub struct UserView {
 pub struct Workspace {
     pub me: String,
     users: HashMap<String, User>,
+    groups: HashMap<String, Group>,
     conversations: HashMap<String, Conversation>,
     /// Mensagens recentes por conversa (sem respostas de thread), da mais antiga para a mais nova.
     messages: HashMap<String, Vec<Message>>,
@@ -57,6 +58,14 @@ impl Workspace {
 
     pub fn set_users(&mut self, users: Vec<User>) {
         self.users = users.into_iter().map(|u| (u.id.clone(), u)).collect();
+    }
+
+    pub fn set_groups(&mut self, groups: Vec<Group>) {
+        self.groups = groups.into_iter().map(|g| (g.id.clone(), g)).collect();
+    }
+
+    pub fn groups(&self) -> Vec<Group> {
+        self.groups.values().cloned().collect()
     }
 
     pub fn add_users(&mut self, users: Vec<User>) {
@@ -261,14 +270,28 @@ impl Workspace {
         }
     }
 
+    /// O texto com as menções a pessoas e grupos trocadas por nomes.
+    pub fn readable(&self, text: &str) -> String {
+        let mention = regex::Regex::new(r"<(@|!subteam\^)([A-Z0-9]+)(?:\|@?([^>]*))?>").unwrap();
+        mention
+            .replace_all(text, |c: &regex::Captures| {
+                if &c[1] == "@" {
+                    return format!("@{}", self.user_label(&c[2]));
+                }
+                let known = self.groups.get(&c[2]).map(|g| g.handle.as_str());
+                let given = c.get(3).map(|m| m.as_str());
+                format!("@{}", known.or(given).filter(|h| !h.is_empty()).unwrap_or("grupo"))
+            })
+            .into_owned()
+    }
+
     /// Transcrição para a IA: "[nome]: texto", com as menções trocadas por nomes.
     pub fn transcript(&self, list: &[Message]) -> String {
-        let mention = regex::Regex::new(r"<@([A-Z0-9]+)(\|[^>]*)?>").unwrap();
         list.iter()
             .filter(|m| m.is_plain() && !m.text.trim().is_empty())
             .map(|m| {
                 let who = if m.user == self.me { "VOCÊ".to_string() } else { self.user_label(&m.user) };
-                let text = mention.replace_all(&m.text, |c: &regex::Captures| format!("@{}", self.user_label(&c[1])));
+                let text = self.readable(&m.text);
                 format!("[{who}]: {text}")
             })
             .collect::<Vec<_>>()
@@ -368,5 +391,10 @@ mod tests {
         assert_eq!(w.history("C1")[0].reactions[0].count, 1);
         let t = w.transcript(&[m("U2", "1", "oi <@U1>"), m("U1", "2", "fala")]);
         assert_eq!(t, "[Ana]: oi @carlos\n[VOCÊ]: fala");
+        w.set_groups(vec![Group { id: "S1".into(), name: "Time de Dados".into(), handle: "dados".into() }]);
+        assert_eq!(
+            w.readable("<!subteam^S1> <!subteam^S2|@vendas> <!subteam^S3> <@U2|ana>"),
+            "@dados @vendas @grupo @Ana"
+        );
     }
 }

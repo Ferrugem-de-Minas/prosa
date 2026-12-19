@@ -10,6 +10,7 @@ fn main() {
         "logout",
         "list_conversations",
         "list_users",
+        "list_groups",
         "open_conversation",
         "close_conversation",
         "thread",

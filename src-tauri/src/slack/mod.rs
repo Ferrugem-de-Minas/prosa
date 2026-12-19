@@ -63,12 +63,15 @@ pub async fn start(app: AppHandle) -> Result<(), String> {
             return Err(e.to_string());
         }
     };
-    let (users, conversations, counts) = tokio::join!(api.users(), api.conversations(), api.counts());
+    let (users, conversations, counts, groups) =
+        tokio::join!(api.users(), api.conversations(), api.counts(), api.groups());
     let mut ws = Workspace::new(&me.user_id);
     ws.set_users(users.map_err(String::from)?);
     ws.set_conversations(conversations.map_err(String::from)?);
     // Sem a contagem o app funciona igual, só não mostra as não lidas antigas.
     ws.set_counts(counts.unwrap_or_default());
+    // Sem os grupos, a menção aparece como "@grupo".
+    ws.set_groups(groups.unwrap_or_default());
     *st.ws.lock().unwrap() = ws;
     st.rules.set_team(&me.team_id);
     *st.session.lock().unwrap() = Some(me.clone());
@@ -195,7 +198,8 @@ fn on_message(app: &AppHandle, channel: &str, message: Message) {
     let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
     if counts && mentioned && !focused && st.settings.get().notifications && message.is_plain() {
         let title = if is_direct { author } else { format!("{author} em #{name}") };
-        let _ = app.notification().builder().title(title).body(crate::ai::autopilot::short_text(&message.text)).show();
+        let body = st.ws.lock().unwrap().readable(&message.text);
+        let _ = app.notification().builder().title(title).body(crate::ai::autopilot::short_text(&body)).show();
     }
     st.pilot.consider(app, channel, &message);
 }

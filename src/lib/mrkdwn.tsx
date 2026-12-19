@@ -6,6 +6,7 @@ import { emoji, emojiImage } from "./emoji";
 export interface Names {
   user: (id: string) => string;
   channel: (id: string) => string;
+  group: (id: string) => { handle: string; name: string } | undefined;
 }
 
 export type Token =
@@ -15,6 +16,7 @@ export type Token =
   | { t: "pre"; v: string }
   | { t: "quote"; c: Token[] }
   | { t: "user"; id: string }
+  | { t: "group"; id: string; label: string }
   | { t: "channel"; id: string; name: string }
   | { t: "link"; url: string; label: string }
   | { t: "special"; v: string }
@@ -85,12 +87,16 @@ function angle(body: string): Token {
   const [target, label] = body.split("|", 2);
   if (target.startsWith("@")) return { t: "user", id: target.slice(1) };
   if (target.startsWith("#")) return { t: "channel", id: target.slice(1), name: label ?? "" };
+  if (target.startsWith("!subteam^")) return { t: "group", id: target.slice(9), label: unescape(label ?? "").replace(/^@/, "") };
   if (target.startsWith("!")) {
     const v = target.slice(1).split("^")[0];
     return { t: "special", v: label ?? `@${v}` };
   }
   return { t: "link", url: unescape(target), label: unescape(label ?? target.replace(/^mailto:/, "")) };
 }
+
+/** O @ do grupo; se ele não veio na lista, vale o que a mensagem trouxe. */
+const groupLabel = (tok: { id: string; label: string }, names: Names) => `@${names.group(tok.id)?.handle || tok.label || "grupo"}`;
 
 /** Só o texto, numa linha, para prévias. */
 export function toText(tokens: Token[], names: Names): string {
@@ -106,6 +112,8 @@ export function toText(tokens: Token[], names: Names): string {
           return toText(tok.c, names);
         case "user":
           return `@${names.user(tok.id)}`;
+        case "group":
+          return groupLabel(tok, names);
         case "channel":
           return `#${tok.name || names.channel(tok.id)}`;
         case "link":
@@ -140,6 +148,8 @@ export function render(tokens: Token[], names: Names): ReactNode[] {
         return <blockquote key={i}>{render(tok.c, names)}</blockquote>;
       case "user":
         return <span key={i} className="mention">@{names.user(tok.id)}</span>;
+      case "group":
+        return <span key={i} className="mention" title={names.group(tok.id)?.name}>{groupLabel(tok, names)}</span>;
       case "channel":
         return <span key={i} className="mention">#{tok.name || names.channel(tok.id)}</span>;
       case "special":

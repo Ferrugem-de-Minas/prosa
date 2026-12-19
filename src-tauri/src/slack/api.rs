@@ -327,6 +327,17 @@ impl SlackApi {
     }
 
     /// Emojis próprios do workspace: nome -> endereço da imagem, ou "alias:outro".
+    /// Grupos de usuários, inclusive os desativados, que ainda aparecem em mensagens antigas.
+    pub async fn groups(&self) -> Result<Vec<Group>, ApiError> {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct R {
+            usergroups: Vec<Group>,
+        }
+        let r: R = self.get("usergroups.list", &[("include_disabled", "true".into())]).await?;
+        Ok(r.usergroups)
+    }
+
     pub async fn emoji(&self) -> Result<HashMap<String, String>, ApiError> {
         #[derive(serde::Deserialize, Default)]
         #[serde(default)]

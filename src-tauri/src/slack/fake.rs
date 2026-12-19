@@ -60,6 +60,7 @@ async fn serve_http(listener: TcpListener, ws_port: u16, seen: Arc<Mutex<Seen>>)
                     "rtm.connect" => format!(r#"{{"ok":true,"url":"ws://127.0.0.1:{ws_port}/ws"}}"#),
                     "files.getUploadURLExternal" => format!(r#"{{"ok":true,"file_id":"F9","upload_url":"http://{host}/upload/F9"}}"#),
                     "files.completeUploadExternal" => r#"{"ok":true,"files":[{"id":"F9"}]}"#.into(),
+                    "usergroups.list" => r#"{"ok":true,"usergroups":[{"id":"S1","name":"Time de Dados","handle":"dados","date_delete":0,"prefs":{"channels":[]}}]}"#.into(),
                     "conversations.mark" => r#"{"ok":true}"#.into(),
                     _ => r#"{"ok":false,"error":"unknown_method"}"#.into(),
                 }
@@ -115,6 +116,9 @@ async fn cliente_de_ponta_a_ponta() {
 
     let h = api.history("D1", 10).await.unwrap();
     assert_eq!(h.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["primeira", "segunda"], "da mais antiga para a mais nova");
+
+    let g = api.groups().await.unwrap();
+    assert_eq!((g.len(), g[0].id.as_str(), g[0].handle.as_str()), (1, "S1", "dados"));
 
     let sent = api.post("D1", "enviada & com acento ção", Some("1.0")).await.unwrap();
     assert_eq!(sent.ts, "3.0");

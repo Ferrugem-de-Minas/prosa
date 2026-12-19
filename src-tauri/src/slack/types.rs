@@ -181,6 +181,15 @@ pub struct Count {
     pub has_unreads: bool,
 }
 
+/// Grupo de usuários: o @ que chama várias pessoas de uma vez.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub handle: String,
+}
+
 /// Uma seção da barra lateral do Slack: os favoritos ou uma criada por você.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Section {

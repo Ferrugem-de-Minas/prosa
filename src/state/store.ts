@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errorText } from "../api/commands";
-import type { Activity, ClaudeStatus, ConversationView, Message, Overview, Section, SettingsView, UserView } from "../api/types";
+import type { Activity, ClaudeStatus, ConversationView, Group, Message, Overview, Section, SettingsView, UserView } from "../api/types";
 
 interface ThreadState {
   ts: string;
@@ -16,6 +16,7 @@ interface AppStore {
   claude: ClaudeStatus | null;
   conversations: ConversationView[];
   users: Record<string, UserView>;
+  groups: Record<string, Group>;
   selectedId: string | null;
   messages: Message[];
   loading: boolean;
@@ -93,6 +94,7 @@ export const useApp = create<AppStore>((set, get) => ({
   claude: null,
   conversations: [],
   users: {},
+  groups: {},
   selectedId: null,
   messages: [],
   loading: false,
@@ -115,8 +117,8 @@ export const useApp = create<AppStore>((set, get) => ({
   refreshOverview: async () => set({ overview: await api.overview() }),
 
   loadWorkspace: async () => {
-    const [conversations, users, activity] = await Promise.all([api.conversations(), api.users(), api.activity()]);
-    set({ conversations, users: Object.fromEntries(users.map((u) => [u.id, u])), activity });
+    const [conversations, users, groups, activity] = await Promise.all([api.conversations(), api.users(), api.groups(), api.activity()]);
+    set({ conversations, users: Object.fromEntries(users.map((u) => [u.id, u])), groups: Object.fromEntries(groups.map((g) => [g.id, g])), activity });
     const { selectedId } = get();
     if (selectedId && !conversations.some((c) => c.id === selectedId)) set({ selectedId: null, messages: [] });
   },

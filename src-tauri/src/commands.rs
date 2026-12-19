@@ -94,6 +94,11 @@ pub fn list_users(st: State<'_, AppState>) -> Vec<UserView> {
     st.ws.lock().unwrap().users()
 }
 
+#[tauri::command]
+pub fn list_groups(st: State<'_, AppState>) -> Vec<Group> {
+    st.ws.lock().unwrap().groups()
+}
+
 const PAGE: u32 = 80;
 
 /// Abre a conversa: busca as mensagens recentes e marca como lida.

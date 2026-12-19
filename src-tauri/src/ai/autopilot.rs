@@ -126,7 +126,7 @@ impl Autopilot {
             conversation: channel.into(),
             conversation_name: name.clone(),
             kind: ActivityKind::Skipped,
-            incoming: short_text(&message.text),
+            incoming: short_text(&st.ws.lock().unwrap().readable(&message.text)),
             reply: String::new(),
             reason: String::new(),
         };
@@ -180,7 +180,7 @@ impl Autopilot {
                     .notification()
                     .builder()
                     .title(format!("{name} precisa de você"))
-                    .body(short_text(&message.text))
+                    .body(base.incoming.as_str())
                     .show();
             }
             return self.record(app, Activity { kind, reason: decision.reason, ..base });

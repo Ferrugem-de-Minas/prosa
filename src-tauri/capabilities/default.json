@@ -17,6 +17,7 @@
     "allow-logout",
     "allow-list-conversations",
     "allow-list-users",
+    "allow-list-groups",
     "allow-open-conversation",
     "allow-close-conversation",
     "allow-thread",
