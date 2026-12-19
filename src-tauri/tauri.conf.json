@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Prosa",
+  "version": "0.1.0",
+  "identifier": "app.prosa.slack",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1430",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Prosa",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 860,
+        "minHeight": 560,
+        "center": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.slack-edge.com https://secure.gravatar.com https://*.gravatar.com; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "SocialNetworking",
+    "shortDescription": "Cliente leve do Slack, com respostas automáticas pelo Claude",
+    "longDescription": "Prosa é um cliente leve do Slack em Rust. Você entra com a sua conta, conversa normalmente e pode ligar respostas automáticas pelo Claude em conversas escolhidas, com freios e registro de tudo o que a IA fez.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
+    "linux": {
+      "deb": {
+        "depends": ["libayatana-appindicator3-1"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ1OEQwQjg4RjZGNTVFNUEKUldSYVh2WDJpQXVOMWZlcnl0MURPZG80T0R0RlNSS01QYVNjMVJkZmMvVllFU0liU3ZIMXFIRVMK",
+      "endpoints": ["https://github.com/Ferrugem-de-Minas/prosa/releases/latest/download/latest.json"]
+    }
+  }
+}

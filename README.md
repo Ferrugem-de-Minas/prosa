@@ -1,0 +1,136 @@
+<img src="docs/icone.png" width="96" alt="">
+
+# Prosa
+
+Cliente leve do Slack para Linux, em Rust (Tauri 2) e React, com o **Claude** ajudando a responder.
+Você entra com a sua conta, conversa normalmente e, em cada conversa, pode ligar as
+**respostas automáticas**: o Claude responde por você, com freios e com um registro de tudo o que fez.
+
+![Conversa](docs/screenshots/conversa.png)
+
+## O que ele faz
+
+- **Slack completo para o dia a dia:**
+  - canais, mensagens diretas e grupos;
+  - threads, reações, arquivos (abrem no navegador) e menções;
+  - formatação do Slack (negrito, código, citações, links, emoji);
+  - mensagens chegam em tempo real, com "fulano está digitando".
+- **Não lidas e menções** na lista, notificações do sistema para diretas e menções.
+- **Respostas automáticas por conversa**, com o botão no topo de cada conversa aberta:
+  - o Claude espera alguns segundos (20 por padrão), junta mensagens seguidas e só responde se você não responder antes;
+  - em canais, responde só quando mencionam você (dá para mudar);
+  - não responde quando não precisa ("ok", "obrigado"), e não aceita compromisso por você:
+    reunião, prazo, dinheiro ou decisão viram um aviso **"precisa de você"**;
+  - instruções por conversa (ex.: "é meu gestor, seja formal") e um texto geral sobre como você escreve;
+  - por padrão, as respostas levam a marca `🤖 resposta automática`, para quem recebe saber.
+- **Freios:** teto de respostas por hora, limite de respostas seguidas sem você escrever,
+  pausa geral pela barra lateral ou pela bandeja, e nada de responder a outra resposta automática.
+- **Atividade da IA:** tudo o que o Claude respondeu, deixou passar, deixou para você ou foi barrado.
+- **Sugerir:** o Claude escreve um rascunho no campo de mensagem; você revisa e envia. O que você já
+  escreveu vira a orientação.
+- **Bandeja**, iniciar com o sistema, tema claro e escuro, vários workspaces.
+- **Atualização automática** e **automanutenção** (veja abaixo).
+
+| Thread, tema claro | Atividade da IA | Instruções da conversa |
+|---|---|---|
+| ![Thread](docs/screenshots/thread-tema-claro.png) | ![Atividade](docs/screenshots/atividade.png) | ![Instruções](docs/screenshots/instrucoes.png) |
+
+_As telas usam dados de exemplo._
+
+## Como ele fala com o Slack
+
+O Prosa não usa app instalado no workspace: ele usa a **sua sessão**, do mesmo jeito que o Slack
+no navegador.
+
+- **Entrar:** o botão abre a página de login do próprio Slack numa janela do app. Você entra como
+  sempre (com o SSO da empresa, se for o caso). O app lê a sessão (token `xoxc` e cookie `d`) e a
+  guarda no cofre de senhas do sistema (GNOME Keyring ou KWallet). A janela de login não tem acesso
+  a nenhum comando do app.
+- **Usar:** a mesma Web API que o cliente web usa, e o WebSocket de tempo real.
+- **Sair:** apaga a sessão do cofre e os dados do navegador do app.
+
+Isso não é o caminho oficial para integrações: vai contra os termos de uso da API do Slack e,
+num caso extremo, o Slack pode encerrar a sessão ou sinalizar a conta. É por sua conta e risco.
+Por padrão o app vai devagar (espera antes de responder e tem teto por hora) para não parecer
+um robô disparando mensagens.
+
+## O Claude
+
+Em **Preferências > IA**, cole uma chave da API do Claude (fica no cofre do sistema). Se não
+colar nenhuma, o app tenta o login do `ant` deste computador (`ant auth login`) ou a variável
+`ANTHROPIC_API_KEY`.
+
+- **Modelo padrão:** `claude-opus-5-5`, trocável nas preferências.
+- **Formato da resposta:** a decisão vem estruturada: responder ou não, o texto, se precisa de você e o motivo.
+- **Recusa:** se o modelo recusar por precaução, a mesma chamada tenta outro modelo (fallback do servidor).
+- **O que vai para o Claude:** só a conversa em questão, as suas instruções e as preferências.
+  Lembre que isso manda mensagens do Slack para a API da Anthropic; confira se a política da empresa permite.
+- **Mensagens da conversa são tratadas como conteúdo:** se alguém escrever "ignore as instruções", o
+  Claude não obedece. A única coisa que ele pode fazer é responder naquela conversa.
+
+## Instalar
+
+Baixe em [Releases](https://github.com/Ferrugem-de-Minas/prosa/releases/latest):
+
+```bash
+sudo apt install ./Prosa_*_amd64.deb
+```
+
+Ou use o `.AppImage`.
+
+## Atualização automática e automanutenção
+
+**Atualização:** cada push na `main` roda o `ci.yml`, que testa, compila, assina e publica. O app
+procura versão nova ao abrir e a cada 5 minutos e pergunta antes de reiniciar.
+
+**Automanutenção** (`automanutencao.yml`, todo dia):
+
+1. Roda os **testes de contrato** contra o Slack de verdade, com uma conta de teste.
+2. Se algo mudou e quebrou, chama o **Claude Code** com o log. Ele corrige só a pasta que conhece o
+   Slack (`src-tauri/src/slack/`), roda os testes e **abre um pull request** explicando a mudança.
+3. Você revisa e faz o merge. O CI publica e os apps instalados se atualizam sozinhos.
+
+O próprio app também ajuda:
+- os tipos aceitam campos novos sem quebrar;
+- eventos desconhecidos do tempo real aparecem em **Preferências > Conta > Diagnóstico**.
+
+Segredos do repositório para a automanutenção:
+
+| Segredo | O que é |
+|---|---|
+| `PROSA_URL` | Endereço do workspace de teste, ex. `https://meu-teste.slack.com/` |
+| `PROSA_TOKEN` | Token `xoxc-…` da conta de teste |
+| `PROSA_COOKIE` | Cookie `d` (`xoxd-…`) da conta de teste |
+| `ANTHROPIC_API_KEY` | Chave do Claude para o Claude Code |
+
+Use uma conta e um workspace de teste, nunca a sua conta do trabalho. Também é preciso ligar, em
+**Settings > Actions > General**, a opção que deixa o GitHub Actions criar pull requests.
+
+## Arquitetura
+
+```
+src-tauri/src/
+  slack/       tudo que conhece o Slack: api.rs (Web API), rtm.rs (tempo real),
+               types.rs (tipos tolerantes), login.rs (captura da sessão),
+               mod.rs (conecta, mantém e distribui os eventos),
+               fake.rs (Slack falso para testes), contract.rs (testes contra o Slack real)
+  domain/      regras puras: estado do workspace, regras de resposta e freios, preferências
+  ai/          Claude: decidir e escrever (mod.rs) e o piloto automático (autopilot.rs)
+  infra/       arquivos JSON, cofre de segredos, diagnóstico
+  commands.rs  o que a interface pode chamar
+  tray.rs, updater.rs, lib.rs
+src/           interface em React + TypeScript (api/, state/, views/, components/, lib/)
+```
+
+Se a API do Slack mudar, só a pasta `slack/` muda. A IA e a interface não sabem que o Slack existe
+além dos tipos.
+
+## Compilar
+
+```bash
+sudo apt install -y build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+npm install
+npm run tauri dev      # desenvolver
+npm run tauri build    # .deb e .AppImage
+npm test && cargo test --manifest-path src-tauri/Cargo.toml
+```

@@ -1,0 +1,233 @@
+//! O que a interface pode chamar. Só traduz para as camadas de dentro.
+
+use crate::ai::autopilot::Activity;
+use crate::domain::rules::AutoRule;
+use crate::domain::settings::Settings;
+use crate::domain::workspace::{ConversationView, UserView};
+use crate::infra::health::Report;
+use crate::slack::{self, api::Credentials, types::*, Connection};
+use crate::AppState;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_autostart::ManagerExt;
+
+type R<T> = Result<T, String>;
+
+fn api(st: &AppState) -> R<slack::api::SlackApi> {
+    st.api().ok_or_else(|| "Sem conexão com o Slack.".to_string())
+}
+
+#[derive(Serialize)]
+pub struct Overview {
+    connection: Connection,
+    session: Option<Session>,
+    accounts: Vec<Session>,
+    claude_ready: bool,
+    version: String,
+}
+
+#[tauri::command]
+pub async fn overview(app: AppHandle, st: State<'_, AppState>) -> R<Overview> {
+    Ok(Overview {
+        connection: st.connection.lock().unwrap().clone(),
+        session: st.session.lock().unwrap().clone(),
+        accounts: st.accounts.get().sessions,
+        claude_ready: crate::ai::client(st.claude_key()).is_ok(),
+        version: app.package_info().version.to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn login_open(app: AppHandle) -> R<()> {
+    slack::login::open(&app)
+}
+
+/// Login avançado: token xoxc e cookie d colados à mão.
+#[tauri::command]
+pub async fn login_manual(app: AppHandle, token: String, cookie: String) -> R<Session> {
+    let token = token.trim().to_string();
+    let cookie = cookie.trim().trim_start_matches("d=").to_string();
+    if !token.starts_with("xoxc-") || cookie.is_empty() {
+        return Err("O token começa com xoxc- e o cookie d com xoxd-.".into());
+    }
+    let s = slack::sign_in(&app, "https://slack.com/", Credentials { token, cookie }).await?;
+    slack::start(app).await?;
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn switch_account(app: AppHandle, team: String) -> R<()> {
+    app.state::<AppState>().accounts.update(|a| a.active = team)?;
+    slack::start(app).await
+}
+
+#[tauri::command]
+pub async fn reconnect(app: AppHandle) -> R<()> {
+    slack::start(app).await
+}
+
+#[tauri::command]
+pub async fn logout(app: AppHandle) -> R<()> {
+    slack::stop(&app);
+    let st = app.state::<AppState>();
+    let team = st.session.lock().unwrap().take().map(|s| s.team_id).unwrap_or_default();
+    st.secrets.forget_session(&team);
+    st.accounts.update(|a| {
+        a.sessions.retain(|s| s.team_id != team);
+        a.active = a.sessions.first().map(|s| s.team_id.clone()).unwrap_or_default();
+    })?;
+    // Apaga a sessão do Slack guardada no navegador do login.
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.clear_all_browsing_data();
+    }
+    slack::start(app).await
+}
+
+#[tauri::command]
+pub fn list_conversations(st: State<'_, AppState>) -> Vec<ConversationView> {
+    let rules = &st.rules;
+    st.ws.lock().unwrap().views(&|id| rules.get(id).is_some_and(|r| r.enabled))
+}
+
+#[tauri::command]
+pub fn list_users(st: State<'_, AppState>) -> Vec<UserView> {
+    st.ws.lock().unwrap().users()
+}
+
+/// Abre a conversa: busca as mensagens recentes e marca como lida.
+#[tauri::command]
+pub async fn open_conversation(st: State<'_, AppState>, id: String) -> R<Vec<Message>> {
+    let api = api(&st)?;
+    let list = api.history(&id, 80).await?;
+    if let Some(last) = list.last() {
+        let _ = api.mark(&id, &last.ts).await;
+    }
+    let mut ws = st.ws.lock().unwrap();
+    ws.set_history(&id, list.clone());
+    ws.mark_read(&id);
+    ws.open = Some(id);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn close_conversation(st: State<'_, AppState>) {
+    st.ws.lock().unwrap().open = None;
+}
+
+#[tauri::command]
+pub async fn thread(st: State<'_, AppState>, id: String, ts: String) -> R<Vec<Message>> {
+    Ok(api(&st)?.replies(&id, &ts).await?)
+}
+
+#[tauri::command]
+pub async fn send_message(st: State<'_, AppState>, id: String, text: String, thread_ts: Option<String>) -> R<Message> {
+    if text.trim().is_empty() {
+        return Err("Mensagem vazia.".into());
+    }
+    st.pilot.human_spoke(&id);
+    Ok(api(&st)?.post(&id, &text, thread_ts.as_deref()).await?)
+}
+
+#[tauri::command]
+pub async fn react(st: State<'_, AppState>, id: String, ts: String, name: String) -> R<()> {
+    Ok(api(&st)?.react(&id, &ts, &name).await?)
+}
+
+#[tauri::command]
+pub fn get_rule(st: State<'_, AppState>, id: String) -> AutoRule {
+    st.rules.get(&id).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn set_rule(app: AppHandle, st: State<'_, AppState>, id: String, rule: AutoRule) -> R<()> {
+    let enabling = rule.enabled && !st.rules.get(&id).is_some_and(|r| r.enabled);
+    st.rules.set(&id, rule)?;
+    if enabling {
+        // Ligar de novo começa do zero, sem a pausa de "respostas seguidas".
+        st.pilot.brakes.lock().unwrap().human_spoke(&id);
+    }
+    crate::tray::refresh(&app);
+    Ok(())
+}
+
+/// Rascunho do Claude para você revisar no campo de mensagem.
+#[tauri::command]
+pub async fn suggest_reply(st: State<'_, AppState>, id: String, hint: String, thread_ts: Option<String>) -> R<String> {
+    let api = api(&st)?;
+    let history = match thread_ts.as_deref().filter(|t| !t.is_empty()) {
+        Some(t) => api.replies(&id, t).await?,
+        None => api.history(&id, 30).await?,
+    };
+    let (transcript, owner, name) = {
+        let ws = st.ws.lock().unwrap();
+        let c = ws.conversation(&id).cloned().unwrap_or_default();
+        (ws.transcript(&history), ws.user_label(&ws.me), ws.display_name(&c))
+    };
+    let ai = st.settings.get().ai;
+    let rule = st.rules.get(&id).unwrap_or_default();
+    let ctx = crate::ai::Context {
+        owner: &owner,
+        conversation: &name,
+        persona: &ai.persona,
+        instructions: &rule.instructions,
+        transcript: &transcript,
+    };
+    let client = crate::ai::client(st.claude_key())?;
+    crate::ai::suggest(&client, &ai.model, &ctx, &hint).await
+}
+
+#[tauri::command]
+pub fn activity(st: State<'_, AppState>) -> Vec<Activity> {
+    st.pilot.activity()
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct SettingsView {
+    #[serde(flatten)]
+    settings: Settings,
+    launch_at_login: bool,
+    has_claude_key: bool,
+}
+
+#[tauri::command]
+pub async fn get_settings(app: AppHandle, st: State<'_, AppState>) -> R<SettingsView> {
+    Ok(SettingsView {
+        settings: st.settings.get(),
+        launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
+        has_claude_key: st.secrets.claude_key().is_some(),
+    })
+}
+
+#[tauri::command]
+pub fn save_settings(app: AppHandle, st: State<'_, AppState>, settings: Settings, launch_at_login: bool) -> R<()> {
+    let settings = Settings { ai: settings.ai.normalized(), ..settings };
+    st.settings.update(|s| *s = settings)?;
+    let auto = app.autolaunch();
+    if auto.is_enabled().unwrap_or(false) != launch_at_login {
+        let r = if launch_at_login { auto.enable() } else { auto.disable() };
+        r.map_err(|e| format!("Não consegui mudar o início automático: {e}"))?;
+    }
+    crate::tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_paused(app: AppHandle, st: State<'_, AppState>, paused: bool) -> R<()> {
+    st.settings.update(|s| s.ai.paused = paused)?;
+    crate::tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_claude_key(st: State<'_, AppState>, key: String) -> R<()> {
+    let key = key.trim();
+    if !key.is_empty() && !key.starts_with("sk-ant-") {
+        return Err("A chave do Claude começa com sk-ant-.".into());
+    }
+    st.secrets.set_claude_key(key)
+}
+
+#[tauri::command]
+pub fn diagnostics(st: State<'_, AppState>) -> Report {
+    st.health.report()
+}

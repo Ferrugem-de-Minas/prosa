@@ -1,0 +1,177 @@
+import { create } from "zustand";
+import { api, errorText } from "../api/commands";
+import type { Activity, ConversationView, Message, Overview, SettingsView, UserView } from "../api/types";
+
+interface ThreadState {
+  ts: string;
+  messages: Message[];
+  loading: boolean;
+}
+
+interface AppStore {
+  overview: Overview | null;
+  bootError: string | null;
+  conversations: ConversationView[];
+  users: Record<string, UserView>;
+  selectedId: string | null;
+  messages: Message[];
+  loading: boolean;
+  thread: ThreadState | null;
+  typing: Record<string, { user: string; until: number }>;
+  activity: Activity[];
+  unseenActivity: number;
+  settings: SettingsView | null;
+  panel: "activity" | null;
+  settingsOpen: boolean;
+  ruleEditing: string | null;
+  filter: string;
+  toast: { text: string; tone: "info" | "error" } | null;
+
+  refreshOverview: () => Promise<void>;
+  loadWorkspace: () => Promise<void>;
+  select: (id: string) => Promise<void>;
+  openThread: (ts: string) => Promise<void>;
+  closeThread: () => void;
+  upsertConversation: (c: ConversationView) => void;
+  onMessage: (channel: string, m: Message) => void;
+  onChanged: (channel: string, m: Message) => void;
+  onDeleted: (channel: string, ts: string) => void;
+  onReaction: (channel: string, ts: string, user: string, name: string, added: boolean) => void;
+  onActivity: (a: Activity) => void;
+  refreshSettings: () => Promise<void>;
+  notify: (text: string, tone?: "info" | "error") => void;
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+function applyMessage(list: Message[], m: Message): Message[] {
+  if (m.thread_ts && m.thread_ts !== m.ts) {
+    return list.map((x) => (x.ts === m.thread_ts ? { ...x, reply_count: x.reply_count + 1 } : x));
+  }
+  return list.some((x) => x.ts === m.ts) ? list : [...list, m];
+}
+
+function applyReaction(list: Message[], ts: string, user: string, name: string, added: boolean): Message[] {
+  return list.map((m) => {
+    if (m.ts !== ts) return m;
+    let reactions = m.reactions.map((r) => ({ ...r, users: [...r.users] }));
+    const r = reactions.find((x) => x.name === name);
+    if (added) {
+      if (r && !r.users.includes(user)) {
+        r.count++;
+        r.users.push(user);
+      } else if (!r) reactions.push({ name, count: 1, users: [user] });
+    } else if (r) {
+      r.users = r.users.filter((u) => u !== user);
+      r.count = Math.max(0, r.count - 1);
+    }
+    reactions = reactions.filter((x) => x.count > 0);
+    return { ...m, reactions };
+  });
+}
+
+export const useApp = create<AppStore>((set, get) => ({
+  overview: null,
+  bootError: null,
+  conversations: [],
+  users: {},
+  selectedId: null,
+  messages: [],
+  loading: false,
+  thread: null,
+  typing: {},
+  activity: [],
+  unseenActivity: 0,
+  settings: null,
+  panel: null,
+  settingsOpen: false,
+  ruleEditing: null,
+  filter: "",
+  toast: null,
+
+  refreshOverview: async () => set({ overview: await api.overview() }),
+
+  loadWorkspace: async () => {
+    const [conversations, users, activity] = await Promise.all([api.conversations(), api.users(), api.activity()]);
+    set({ conversations, users: Object.fromEntries(users.map((u) => [u.id, u])), activity });
+    const { selectedId } = get();
+    if (selectedId && !conversations.some((c) => c.id === selectedId)) set({ selectedId: null, messages: [] });
+  },
+
+  select: async (id) => {
+    set({ selectedId: id, messages: [], loading: true, thread: null });
+    try {
+      const messages = await api.open(id);
+      if (get().selectedId === id) set({ messages, loading: false });
+      set((s) => ({ conversations: s.conversations.map((c) => (c.id === id ? { ...c, unread: 0, mentions: 0 } : c)) }));
+    } catch (e) {
+      set({ loading: false });
+      get().notify(errorText(e), "error");
+    }
+  },
+
+  openThread: async (ts) => {
+    const id = get().selectedId;
+    if (!id) return;
+    set({ thread: { ts, messages: [], loading: true } });
+    try {
+      const messages = await api.thread(id, ts);
+      if (get().thread?.ts === ts) set({ thread: { ts, messages, loading: false } });
+    } catch (e) {
+      get().notify(errorText(e), "error");
+      set({ thread: null });
+    }
+  },
+  closeThread: () => set({ thread: null }),
+
+  upsertConversation: (c) =>
+    set((s) => {
+      const exists = s.conversations.some((x) => x.id === c.id);
+      const fixed = s.selectedId === c.id ? { ...c, unread: 0, mentions: 0 } : c;
+      return { conversations: exists ? s.conversations.map((x) => (x.id === c.id ? fixed : x)) : [...s.conversations, fixed] };
+    }),
+
+  onMessage: (channel, m) =>
+    set((s) => {
+      const typing = { ...s.typing };
+      if (typing[channel]?.user === m.user) delete typing[channel];
+      const next: Partial<AppStore> = { typing };
+      if (s.selectedId === channel) next.messages = applyMessage(s.messages, m);
+      if (s.thread && s.selectedId === channel && m.thread_ts === s.thread.ts && !s.thread.messages.some((x) => x.ts === m.ts)) {
+        next.thread = { ...s.thread, messages: [...s.thread.messages, m] };
+      }
+      return next;
+    }),
+  onChanged: (channel, m) =>
+    set((s) =>
+      s.selectedId === channel
+        ? {
+            messages: s.messages.map((x) => (x.ts === m.ts ? { ...x, ...m } : x)),
+            thread: s.thread && { ...s.thread, messages: s.thread.messages.map((x) => (x.ts === m.ts ? { ...x, ...m } : x)) },
+          }
+        : {},
+    ),
+  onDeleted: (channel, ts) =>
+    set((s) => (s.selectedId === channel ? { messages: s.messages.filter((x) => x.ts !== ts) } : {})),
+  onReaction: (channel, ts, user, name, added) =>
+    set((s) =>
+      s.selectedId === channel
+        ? {
+            messages: applyReaction(s.messages, ts, user, name, added),
+            thread: s.thread && { ...s.thread, messages: applyReaction(s.thread.messages, ts, user, name, added) },
+          }
+        : {},
+    ),
+  onActivity: (a) =>
+    set((s) => ({ activity: [a, ...s.activity].slice(0, 300), unseenActivity: s.panel === "activity" ? 0 : s.unseenActivity + 1 })),
+
+  refreshSettings: async () => set({ settings: await api.settings() }),
+
+  notify: (text, tone = "info") => {
+    clearTimeout(toastTimer);
+    set({ toast: { text, tone } });
+    toastTimer = setTimeout(() => set({ toast: null }), 4500);
+  },
+}));
+
+export const useSelected = () => useApp((s) => s.conversations.find((c) => c.id === s.selectedId) ?? null);

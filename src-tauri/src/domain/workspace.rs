@@ -1,0 +1,298 @@
+//! O estado do workspace em memória: conversas, pessoas, mensagens recentes e não lidas.
+
+use crate::slack::types::*;
+use serde::Serialize;
+use std::collections::HashMap;
+
+/// O que a interface mostra na lista de conversas.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ConversationView {
+    pub id: String,
+    pub name: String,
+    pub kind: ConversationKind,
+    pub is_private: bool,
+    pub topic: String,
+    /// Em diretas, a outra pessoa (para foto e nome).
+    pub user: String,
+    pub unread: u32,
+    pub mentions: u32,
+    pub last_ts: String,
+    pub auto: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct UserView {
+    pub id: String,
+    pub name: String,
+    pub title: String,
+    pub avatar: String,
+    pub is_bot: bool,
+}
+
+#[derive(Default)]
+pub struct Workspace {
+    pub me: String,
+    users: HashMap<String, User>,
+    conversations: HashMap<String, Conversation>,
+    /// Mensagens recentes por conversa (sem respostas de thread), da mais antiga para a mais nova.
+    messages: HashMap<String, Vec<Message>>,
+    unread: HashMap<String, (u32, u32)>,
+    last_ts: HashMap<String, String>,
+    /// Conversa aberta na tela: chega mensagem nela e não conta como não lida.
+    pub open: Option<String>,
+}
+
+const KEEP: usize = 300;
+
+impl Workspace {
+    pub fn new(me: &str) -> Self {
+        Workspace { me: me.into(), ..Default::default() }
+    }
+
+    pub fn set_users(&mut self, users: Vec<User>) {
+        self.users = users.into_iter().map(|u| (u.id.clone(), u)).collect();
+    }
+
+    pub fn set_conversations(&mut self, list: Vec<Conversation>) {
+        self.conversations = list
+            .into_iter()
+            .filter(|c| !c.is_archived && (c.is_im || c.is_mpim || c.is_member || c.is_group))
+            .map(|c| (c.id.clone(), c))
+            .collect();
+    }
+
+    pub fn conversation(&self, id: &str) -> Option<&Conversation> {
+        self.conversations.get(id)
+    }
+
+    pub fn user_label(&self, id: &str) -> String {
+        self.users.get(id).map(User::label).unwrap_or_else(|| id.to_string())
+    }
+
+    pub fn users(&self) -> Vec<UserView> {
+        self.users
+            .values()
+            .filter(|u| !u.deleted)
+            .map(|u| UserView {
+                id: u.id.clone(),
+                name: u.label(),
+                title: u.profile.title.clone(),
+                avatar: u.profile.image_72.clone(),
+                is_bot: u.is_bot,
+            })
+            .collect()
+    }
+
+    /// Nome para mostrar: #canal, a pessoa da direta, ou os nomes do grupo.
+    pub fn display_name(&self, c: &Conversation) -> String {
+        match c.kind() {
+            ConversationKind::Direct if c.user == self.me => format!("{} (você)", self.user_label(&c.user)),
+            ConversationKind::Direct => self.user_label(&c.user),
+            ConversationKind::Group => {
+                // mpdm-ana--bia--carlos-1 -> ana, bia, carlos
+                let raw = c.name.trim_start_matches("mpdm-");
+                let raw = raw.rsplit_once('-').map(|(a, _)| a).unwrap_or(raw);
+                raw.split("--").filter(|n| !n.is_empty()).collect::<Vec<_>>().join(", ")
+            }
+            ConversationKind::Channel => c.name.clone(),
+        }
+    }
+
+    pub fn views(&self, auto: &dyn Fn(&str) -> bool) -> Vec<ConversationView> {
+        let mut out: Vec<_> = self.conversations.values().map(|c| self.view(c, auto)).collect();
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    }
+
+    pub fn view_of(&self, id: &str, auto: &dyn Fn(&str) -> bool) -> Option<ConversationView> {
+        self.conversations.get(id).map(|c| self.view(c, auto))
+    }
+
+    fn view(&self, c: &Conversation, auto: &dyn Fn(&str) -> bool) -> ConversationView {
+        let (unread, mentions) = self.unread.get(&c.id).copied().unwrap_or_default();
+        ConversationView {
+            id: c.id.clone(),
+            name: self.display_name(c),
+            kind: c.kind(),
+            is_private: c.is_private || c.is_group,
+            topic: c.topic.value.clone(),
+            user: c.user.clone(),
+            unread,
+            mentions,
+            last_ts: self.last_ts.get(&c.id).cloned().unwrap_or_default(),
+            auto: auto(&c.id),
+        }
+    }
+
+    pub fn set_history(&mut self, channel: &str, list: Vec<Message>) {
+        if let Some(last) = list.last() {
+            self.bump(channel, &last.ts);
+        }
+        self.messages.insert(channel.into(), list);
+    }
+
+    pub fn history(&self, channel: &str) -> Vec<Message> {
+        self.messages.get(channel).cloned().unwrap_or_default()
+    }
+
+    /// Mensagem nova. Devolve se ela conta como não lida.
+    pub fn add(&mut self, channel: &str, m: Message) -> bool {
+        self.bump(channel, &m.ts);
+        let counts = m.user != self.me && self.open.as_deref() != Some(channel) && !m.is_thread_reply();
+        if counts {
+            let mention = m.text.contains(&format!("<@{}>", self.me))
+                || self.conversations.get(channel).is_some_and(|c| c.is_im);
+            let e = self.unread.entry(channel.into()).or_default();
+            e.0 += 1;
+            if mention {
+                e.1 += 1;
+            }
+        }
+        if m.user == self.me {
+            self.unread.remove(channel);
+        }
+        if !m.is_thread_reply() {
+            if let Some(list) = self.messages.get_mut(channel) {
+                if !list.iter().any(|x| x.ts == m.ts) {
+                    list.push(m);
+                    if list.len() > KEEP {
+                        list.drain(..list.len() - KEEP);
+                    }
+                }
+            }
+        } else if let Some(parent) =
+            self.messages.get_mut(channel).and_then(|l| l.iter_mut().find(|x| x.ts == m.thread_ts))
+        {
+            parent.reply_count += 1;
+        }
+        counts
+    }
+
+    pub fn change(&mut self, channel: &str, m: Message) {
+        if let Some(x) = self.messages.get_mut(channel).and_then(|l| l.iter_mut().find(|x| x.ts == m.ts)) {
+            *x = m;
+        }
+    }
+
+    pub fn delete(&mut self, channel: &str, ts: &str) {
+        if let Some(l) = self.messages.get_mut(channel) {
+            l.retain(|x| x.ts != ts);
+        }
+    }
+
+    pub fn react(&mut self, channel: &str, ts: &str, user: &str, name: &str, added: bool) {
+        let Some(m) = self.messages.get_mut(channel).and_then(|l| l.iter_mut().find(|x| x.ts == ts)) else {
+            return;
+        };
+        match (m.reactions.iter_mut().find(|r| r.name == name), added) {
+            (Some(r), true) if !r.users.iter().any(|u| u == user) => {
+                r.count += 1;
+                r.users.push(user.into());
+            }
+            (Some(r), false) => {
+                r.users.retain(|u| u != user);
+                r.count = r.count.saturating_sub(1);
+            }
+            (None, true) => m.reactions.push(Reaction { name: name.into(), count: 1, users: vec![user.into()] }),
+            _ => {}
+        }
+        m.reactions.retain(|r| r.count > 0);
+    }
+
+    pub fn mark_read(&mut self, channel: &str) {
+        self.unread.remove(channel);
+    }
+
+    fn bump(&mut self, channel: &str, ts: &str) {
+        let e = self.last_ts.entry(channel.into()).or_default();
+        if ts.parse::<f64>().unwrap_or(0.0) > e.parse::<f64>().unwrap_or(0.0) {
+            *e = ts.into();
+        }
+    }
+
+    /// Transcrição para a IA: "[nome]: texto", com as menções trocadas por nomes.
+    pub fn transcript(&self, list: &[Message]) -> String {
+        let mention = regex::Regex::new(r"<@([A-Z0-9]+)(\|[^>]*)?>").unwrap();
+        list.iter()
+            .filter(|m| m.is_plain() && !m.text.trim().is_empty())
+            .map(|m| {
+                let who = if m.user == self.me { "VOCÊ".to_string() } else { self.user_label(&m.user) };
+                let text = mention.replace_all(&m.text, |c: &regex::Captures| format!("@{}", self.user_label(&c[1])));
+                format!("[{who}]: {text}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ws() -> Workspace {
+        let mut w = Workspace::new("U1");
+        w.set_users(vec![
+            User { id: "U1".into(), name: "carlos".into(), ..Default::default() },
+            User {
+                id: "U2".into(),
+                name: "ana".into(),
+                profile: Profile { display_name: "Ana".into(), ..Default::default() },
+                ..Default::default()
+            },
+        ]);
+        w.set_conversations(vec![
+            Conversation { id: "D1".into(), is_im: true, user: "U2".into(), ..Default::default() },
+            Conversation { id: "C1".into(), name: "geral".into(), is_channel: true, is_member: true, ..Default::default() },
+            Conversation { id: "C2".into(), name: "fora".into(), is_channel: true, ..Default::default() },
+            Conversation { id: "G1".into(), name: "mpdm-ana--bia--carlos-1".into(), is_mpim: true, ..Default::default() },
+        ]);
+        w
+    }
+
+    fn m(user: &str, ts: &str, text: &str) -> Message {
+        Message { user: user.into(), ts: ts.into(), text: text.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn nomes_e_lista() {
+        let w = ws();
+        let v = w.views(&|id| id == "D1");
+        let names: Vec<_> = v.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Ana", "ana, bia, carlos", "geral"], "canal sem participação fica de fora");
+        assert!(v[0].auto);
+    }
+
+    #[test]
+    fn nao_lidas_e_mencoes() {
+        let mut w = ws();
+        w.set_history("C1", vec![m("U2", "1.0", "a")]);
+        assert!(w.add("C1", m("U2", "2.0", "oi")));
+        assert!(w.add("C1", m("U2", "3.0", "<@U1> viu?")));
+        assert!(w.add("D1", m("U2", "3.5", "oi")));
+        let v = w.view_of("C1", &|_| false).unwrap();
+        assert_eq!((v.unread, v.mentions, v.last_ts.as_str()), (2, 1, "3.0"));
+        assert_eq!(w.view_of("D1", &|_| false).unwrap().mentions, 1, "direta sempre conta como menção");
+        assert_eq!(w.history("C1").len(), 3);
+        w.open = Some("C1".into());
+        assert!(!w.add("C1", m("U2", "4.0", "aberta")));
+        assert!(!w.add("C1", m("U1", "5.0", "minha")));
+        assert_eq!(w.view_of("C1", &|_| false).unwrap().unread, 0, "escrever marca como lido");
+    }
+
+    #[test]
+    fn threads_reacoes_e_transcricao() {
+        let mut w = ws();
+        w.set_history("C1", vec![m("U2", "1.0", "pergunta")]);
+        let mut reply = m("U1", "2.0", "resposta");
+        reply.thread_ts = "1.0".into();
+        w.add("C1", reply);
+        assert_eq!(w.history("C1").len(), 1);
+        assert_eq!(w.history("C1")[0].reply_count, 1);
+        w.react("C1", "1.0", "U1", "tada", true);
+        w.react("C1", "1.0", "U2", "tada", true);
+        w.react("C1", "1.0", "U1", "tada", false);
+        assert_eq!(w.history("C1")[0].reactions[0].count, 1);
+        let t = w.transcript(&[m("U2", "1", "oi <@U1>"), m("U1", "2", "fala")]);
+        assert_eq!(t, "[Ana]: oi @carlos\n[VOCÊ]: fala");
+    }
+}

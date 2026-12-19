@@ -1,0 +1,35 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões da janela principal",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "notification:default",
+    "allow-overview",
+    "allow-login-open",
+    "allow-login-manual",
+    "allow-switch-account",
+    "allow-reconnect",
+    "allow-logout",
+    "allow-list-conversations",
+    "allow-list-users",
+    "allow-open-conversation",
+    "allow-close-conversation",
+    "allow-thread",
+    "allow-send-message",
+    "allow-react",
+    "allow-get-rule",
+    "allow-set-rule",
+    "allow-suggest-reply",
+    "allow-activity",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-set-paused",
+    "allow-set-claude-key",
+    "allow-diagnostics"
+  ]
+}

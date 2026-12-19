@@ -1,0 +1,99 @@
+# Automanutenção: todo dia confere se o Slack ainda fala do jeito que o Prosa entende.
+#
+# 1. "contrato" roda os testes contra o Slack de verdade com uma conta de teste
+#    (segredos PROSA_URL, PROSA_TOKEN, PROSA_COOKIE). Sem os segredos, só avisa e passa.
+# 2. Se falhar, "conserto" chama o Claude Code (segredo ANTHROPIC_API_KEY) com o log.
+#    Ele corrige só o que conhece o Slack (src-tauri/src/slack/), roda os testes e
+#    abre um pull request. Ninguém publica nada sem você aprovar o PR; quando você
+#    aprova e faz o merge, o CI normal publica e os apps se atualizam sozinhos.
+name: automanutencao
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automanutencao
+  cancel-in-progress: false
+
+jobs:
+  contrato:
+    runs-on: ubuntu-24.04
+    outputs:
+      configurado: ${{ steps.cfg.outputs.configurado }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cfg
+        env:
+          TOKEN: ${{ secrets.PROSA_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then echo "configurado=sim" >> "$GITHUB_OUTPUT"; else
+            echo "configurado=nao" >> "$GITHUB_OUTPUT"
+            echo "::notice::Sem PROSA_TOKEN: cadastre uma conta de teste para a automanutenção funcionar."
+          fi
+      - if: steps.cfg.outputs.configurado == 'sim'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - if: steps.cfg.outputs.configurado == 'sim'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.cfg.outputs.configurado == 'sim'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Contrato com o Slack
+        if: steps.cfg.outputs.configurado == 'sim'
+        run: |
+          mkdir -p dist && echo '<!doctype html>' > dist/index.html
+          set -o pipefail
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features ao-vivo contrato -- --nocapture 2>&1 | tee contrato.log
+        env:
+          PROSA_URL: ${{ secrets.PROSA_URL }}
+          PROSA_TOKEN: ${{ secrets.PROSA_TOKEN }}
+          PROSA_COOKIE: ${{ secrets.PROSA_COOKIE }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contrato-log
+          path: contrato.log
+          retention-days: 7
+
+  conserto:
+    needs: contrato
+    if: failure() && needs.contrato.outputs.configurado == 'sim'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: contrato-log
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: >-
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cargo test:*),Bash(cargo check:*),Bash(git:*),Bash(gh pr create:*),Bash(gh pr list:*)"
+          prompt: |
+            O teste de contrato do Prosa com o Slack falhou. O log está em contrato.log.
+            Leia CONTRIBUTING-IA.md antes de mexer em qualquer coisa.
+
+            Tarefa: descubra o que mudou na API do Slack e ajuste o cliente para voltar a funcionar.
+            - Mexa só em src-tauri/src/slack/ (e nos testes de lá). Não mexa em segredos, workflows nem na IA.
+            - Rode `cargo test --manifest-path src-tauri/Cargo.toml` e garanta que tudo passa.
+              Atualize os testes de formato em src-tauri/src/slack/types.rs com o formato novo.
+            - Crie um branch automanutencao/<data>, faça commit em português e abra um pull request
+              com `gh pr create`, explicando o que mudou no Slack e como você corrigiu.
+            - Se não tiver certeza do que mudou, não chute: abra o PR só com a análise e marque como rascunho.
+            - Antes, veja com `gh pr list` se já existe PR aberto da automanutenção; se existir, não abra outro.

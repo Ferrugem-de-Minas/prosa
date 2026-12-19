@@ -1,0 +1,187 @@
+//! Tempo real: o WebSocket do Slack, com ping, reconexão e tradução dos eventos.
+
+use super::api::{ApiError, SlackApi, USER_AGENT};
+use super::types::Message;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use std::time::Duration;
+use tokio::sync::{mpsc, watch};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as Frame};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RtmEvent {
+    Connected,
+    Disconnected(String),
+    SignedOut(String),
+    Message { channel: String, message: Message },
+    Changed { channel: String, message: Message },
+    Deleted { channel: String, ts: String },
+    /// O usuário leu a conversa em outro lugar (celular, web).
+    Marked { channel: String, ts: String },
+    Typing { channel: String, user: String },
+    Reaction { channel: String, ts: String, user: String, name: String, added: bool },
+    /// Entrou ou saiu de conversas: recarregar a lista.
+    ConversationsChanged,
+    /// Tipo que não tratamos; útil para o diagnóstico da automanutenção.
+    Unknown(String),
+}
+
+/// Traduz uma mensagem do WebSocket. `None` para o que não interessa (pong, ack...).
+pub fn parse(text: &str) -> Option<RtmEvent> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let kind = v.get("type")?.as_str()?.to_string();
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    let item = |k: &str| v.get("item").and_then(|i| i.get(k)).and_then(Value::as_str).unwrap_or_default().to_string();
+    Some(match kind.as_str() {
+        "hello" => RtmEvent::Connected,
+        "goodbye" => RtmEvent::Disconnected("o Slack pediu para reconectar".into()),
+        "message" => match s("subtype").as_str() {
+            "message_changed" => RtmEvent::Changed {
+                channel: s("channel"),
+                message: serde_json::from_value(v.get("message")?.clone()).ok()?,
+            },
+            "message_deleted" => RtmEvent::Deleted { channel: s("channel"), ts: s("deleted_ts") },
+            "message_replied" => return None,
+            _ => RtmEvent::Message { channel: s("channel"), message: serde_json::from_value(v.clone()).ok()? },
+        },
+        "channel_marked" | "im_marked" | "group_marked" | "mpim_marked" => {
+            RtmEvent::Marked { channel: s("channel"), ts: s("ts") }
+        }
+        "user_typing" => RtmEvent::Typing { channel: s("channel"), user: s("user") },
+        "reaction_added" | "reaction_removed" => RtmEvent::Reaction {
+            channel: item("channel"),
+            ts: item("ts"),
+            user: s("user"),
+            name: s("reaction"),
+            added: kind == "reaction_added",
+        },
+        "channel_joined" | "channel_left" | "group_joined" | "group_left" | "im_created" | "im_open" | "mpim_open"
+        | "mpim_joined" | "channel_archive" | "channel_rename" | "group_rename" => RtmEvent::ConversationsChanged,
+        "pong" | "presence_change" | "reconnect_url" | "desktop_notification" | "dnd_updated_user" | "user_change"
+        | "pref_change" | "emoji_changed" | "thread_marked" | "update_thread_state" | "badge_counts_updated"
+        | "hidden_channels_changed" | "member_joined_channel" | "member_left_channel" | "user_huddle_changed"
+        | "user_status_changed" | "file_shared" | "file_public" | "file_created" | "file_change" => return None,
+        _ if v.get("reply_to").is_some() => return None,
+        other => RtmEvent::Unknown(other.to_string()),
+    })
+}
+
+/// Mantém a conexão de pé até `stop` virar true. Reconecta sozinho com espera crescente.
+pub async fn run(api: SlackApi, tx: mpsc::UnboundedSender<RtmEvent>, mut stop: watch::Receiver<bool>) {
+    let mut wait = 2u64;
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+        match session(&api, &tx, &mut stop).await {
+            Ok(()) => return,
+            Err(Fatal::SignedOut(c)) => {
+                let _ = tx.send(RtmEvent::SignedOut(c));
+                return;
+            }
+            Err(Fatal::Retry(reason, connected)) => {
+                let _ = tx.send(RtmEvent::Disconnected(reason));
+                if connected {
+                    wait = 2;
+                }
+            }
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+            _ = stop.changed() => {}
+        }
+        wait = (wait * 2).min(60);
+    }
+}
+
+enum Fatal {
+    SignedOut(String),
+    /// Motivo, e se chegou a conectar (para zerar a espera).
+    Retry(String, bool),
+}
+
+async fn session(
+    api: &SlackApi,
+    tx: &mpsc::UnboundedSender<RtmEvent>,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<(), Fatal> {
+    let url = match api.rtm_url().await {
+        Ok(u) => u,
+        Err(ApiError::SignedOut(c)) => return Err(Fatal::SignedOut(c)),
+        Err(e) => return Err(Fatal::Retry(e.to_string(), false)),
+    };
+    let mut req = url.into_client_request().map_err(|e| Fatal::Retry(e.to_string(), false))?;
+    let h = req.headers_mut();
+    h.insert("Cookie", format!("d={}", api.credentials().cookie).parse().map_err(|_| Fatal::Retry("cookie".into(), false))?);
+    h.insert("User-Agent", USER_AGENT.parse().unwrap());
+    h.insert("Origin", "https://app.slack.com".parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(req).await.map_err(|e| Fatal::Retry(e.to_string(), false))?;
+    let (mut sink, mut stream) = ws.split();
+    let mut ping = tokio::time::interval(Duration::from_secs(20));
+    let mut id = 0u64;
+    let mut last_seen = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            _ = stop.changed() => {
+                let _ = sink.close().await;
+                return Ok(());
+            }
+            _ = ping.tick() => {
+                if last_seen.elapsed() > Duration::from_secs(70) {
+                    return Err(Fatal::Retry("o Slack parou de responder".into(), true));
+                }
+                id += 1;
+                let frame = format!(r#"{{"id":{id},"type":"ping"}}"#);
+                if sink.send(Frame::Text(frame)).await.is_err() {
+                    return Err(Fatal::Retry("conexão caiu".into(), true));
+                }
+            }
+            frame = stream.next() => {
+                last_seen = tokio::time::Instant::now();
+                match frame {
+                    Some(Ok(Frame::Text(t))) => {
+                        if let Some(ev) = parse(&t) {
+                            let reconnect = matches!(ev, RtmEvent::Disconnected(_));
+                            let _ = tx.send(ev);
+                            if reconnect {
+                                return Err(Fatal::Retry("o Slack pediu para reconectar".into(), true));
+                            }
+                        }
+                    }
+                    Some(Ok(Frame::Ping(p))) => { let _ = sink.send(Frame::Pong(p)).await; }
+                    Some(Ok(Frame::Close(_))) | None => return Err(Fatal::Retry("conexão fechada".into(), true)),
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => return Err(Fatal::Retry(e.to_string(), true)),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traduz_eventos() {
+        let m = parse(r#"{"type":"message","channel":"D1","user":"U2","text":"oi","ts":"1.2","client_msg_id":"x"}"#);
+        match m {
+            Some(RtmEvent::Message { channel, message }) => {
+                assert_eq!(channel, "D1");
+                assert_eq!(message.text, "oi");
+                assert!(message.is_plain());
+            }
+            other => panic!("{other:?}"),
+        }
+        let c = parse(r#"{"type":"message","subtype":"message_changed","channel":"C1","message":{"ts":"1.2","text":"novo"}}"#);
+        assert!(matches!(c, Some(RtmEvent::Changed { .. })));
+        let d = parse(r#"{"type":"message","subtype":"message_deleted","channel":"C1","deleted_ts":"1.2"}"#);
+        assert_eq!(d, Some(RtmEvent::Deleted { channel: "C1".into(), ts: "1.2".into() }));
+        assert_eq!(parse(r#"{"type":"hello"}"#), Some(RtmEvent::Connected));
+        assert_eq!(parse(r#"{"type":"pong","reply_to":3}"#), None);
+        assert_eq!(parse(r#"{"ok":true,"reply_to":3,"ts":"1"}"#), None);
+        assert_eq!(parse(r#"{"type":"coisa_nova"}"#), Some(RtmEvent::Unknown("coisa_nova".into())));
+        let r = parse(r#"{"type":"reaction_added","user":"U1","reaction":"tada","item":{"channel":"C1","ts":"9.9"}}"#);
+        assert!(matches!(r, Some(RtmEvent::Reaction { added: true, .. })));
+    }
+}
