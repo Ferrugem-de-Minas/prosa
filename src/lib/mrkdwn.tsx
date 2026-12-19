@@ -1,6 +1,7 @@
 // Renderiza o mrkdwn do Slack como elementos React (sem innerHTML).
 import { Fragment, type ReactNode } from "react";
-import { emoji } from "./emoji";
+import { Emoji } from "../components/Emoji";
+import { emoji, emojiImage } from "./emoji";
 
 export interface Names {
   user: (id: string) => string;
@@ -65,7 +66,7 @@ export function inline(s: string): Token[] {
     else if (m[8] !== undefined) out.push({ t: "strike", c: inline(m[8]) });
     else if (m[9] !== undefined) {
       const e = emoji(m[9]);
-      out.push(e ? { t: "emoji", v: e, name: m[9] } : { t: "text", v: `:${m[9]}:` });
+      out.push(e || emojiImage(m[9]) ? { t: "emoji", v: e ?? "", name: m[9] } : { t: "text", v: `:${m[9]}:` });
     }
     last = idx + m[0].length;
   }
@@ -117,7 +118,7 @@ export function render(tokens: Token[], names: Names): ReactNode[] {
       case "special":
         return <span key={i} className="mention special">{tok.v}</span>;
       case "emoji":
-        return <span key={i} className="emoji" title={`:${tok.name}:`}>{tok.v}</span>;
+        return <Emoji key={i} name={tok.name} />;
       case "link":
         return (
           <a key={i} href={tok.url} target="_blank" rel="noreferrer">

@@ -42,6 +42,7 @@ export interface UserView {
   title: string;
   avatar: string;
   is_bot: boolean;
+  deleted: boolean;
 }
 
 export interface Reaction {
@@ -56,6 +57,17 @@ export interface SlackFile {
   title: string;
   mimetype: string;
   permalink: string;
+  thumb_360: string;
+  thumb_360_w: number;
+  thumb_360_h: number;
+}
+
+export interface Attachment {
+  pretext: string;
+  title: string;
+  title_link: string;
+  text: string;
+  color: string;
 }
 
 export interface Message {
@@ -70,6 +82,13 @@ export interface Message {
   edited: { ts: string } | null;
   files: SlackFile[];
   reactions: Reaction[];
+  attachments: Attachment[];
+  block_text: string;
+}
+
+export interface HistoryPage {
+  messages: Message[];
+  has_more: boolean;
 }
 
 export interface AutoRule {

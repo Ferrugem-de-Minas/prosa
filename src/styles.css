@@ -399,15 +399,18 @@ input[type="checkbox"] {
 /* Layout */
 .app {
   display: grid;
-  grid-template-columns: 268px 1fr;
+  grid-template-columns: 268px minmax(0, 1fr);
+  /* Sem isto a linha cresce com o histórico e empurra o campo de mensagem para fora da janela. */
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 .app.with-panel {
-  grid-template-columns: 268px 1fr 360px;
+  grid-template-columns: 268px minmax(0, 1fr) minmax(280px, 360px);
 }
 .main {
   position: relative;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -529,7 +532,13 @@ input[type="checkbox"] {
   margin-top: 12px;
 }
 .section-head {
-  padding: 6px 8px;
+  width: 100%;
+  height: 28px;
+  justify-content: flex-start;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 0 6px;
   color: var(--faint);
   font-size: 11px;
   font-weight: 650;
@@ -634,10 +643,11 @@ input[type="checkbox"] {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .chat.with-thread {
-  grid-template-columns: 1fr 380px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
 }
 .chat-main {
   min-width: 0;
@@ -764,10 +774,39 @@ input[type="checkbox"] {
   margin-left: auto;
 }
 
+.messages-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .messages {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* A posição ao carregar mensagens antigas é acertada no código. */
+  overflow-anchor: none;
+}
+.history-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.to-end {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  height: 30px;
+  border-radius: 15px;
+  box-shadow: 0 4px 14px #0003;
+  transform: translateX(-50%);
+}
+.to-end:active:not(:disabled) {
+  transform: translateX(-50%);
 }
 .messages.center {
   display: flex;
@@ -873,7 +912,8 @@ input[type="checkbox"] {
   color: var(--ai);
 }
 .msg-text {
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.47;
   overflow-wrap: anywhere;
 }
 .msg-text code {
@@ -977,8 +1017,9 @@ input[type="checkbox"] {
 }
 .msg-actions {
   position: absolute;
-  top: -10px;
+  top: -14px;
   right: 18px;
+  z-index: 2;
   display: none;
   padding: 2px;
   border: 1px solid var(--line);
@@ -986,12 +1027,16 @@ input[type="checkbox"] {
   background: var(--raised);
   box-shadow: 0 4px 12px #0003;
 }
-.msg:hover .msg-actions {
+.msg:hover .msg-actions,
+.msg-actions.open,
+.msg-actions:focus-within {
   display: flex;
 }
 
 /* Campo de mensagem */
 .composer-wrap {
+  position: relative;
+  flex: none;
   padding: 4px 18px 10px;
 }
 .composer {
@@ -1026,7 +1071,6 @@ input[type="checkbox"] {
 .composer-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 6px;
   padding: 4px 8px 8px;
 }
@@ -1702,4 +1746,161 @@ input[type="checkbox"] {
 }
 .claude-login a {
   color: var(--brand);
+}
+
+/* Conversa estreita (janela pequena ou thread aberta): o nome vale mais que o rótulo do botão. */
+.chat-main {
+  container-type: inline-size;
+}
+@container (max-width: 460px) {
+  .auto-switch > span:not(.switch) {
+    display: none;
+  }
+}
+
+/* Filtro e seções da barra lateral */
+.search kbd {
+  flex: none;
+  font-family: inherit;
+  font-size: 10.5px;
+}
+.side-filter {
+  display: flex;
+  gap: 6px;
+  margin: 0 12px 8px;
+}
+.side-filter button {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.side-filter button[aria-pressed="true"] {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.section-head svg {
+  transform: rotate(90deg);
+}
+.section-head.closed svg {
+  transform: none;
+}
+.row.more {
+  padding-left: 36px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+/* Cartões de apps, imagens e emojis */
+.card {
+  max-width: 640px;
+  margin-top: 5px;
+  padding: 4px 12px;
+  border-left: 4px solid var(--line-strong);
+}
+.card-title {
+  color: var(--text);
+  font-weight: 650;
+}
+a.card-title {
+  color: var(--brand);
+}
+.file-image {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.file-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.emoji-img {
+  width: 1.4em;
+  height: 1.4em;
+  object-fit: contain;
+  vertical-align: -0.3em;
+}
+.reaction {
+  font-weight: 400;
+}
+.emoji-picker {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.emoji-picker input {
+  flex: none;
+}
+.emoji-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  align-content: start;
+  overflow-y: auto;
+}
+.emoji-grid button {
+  height: 34px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 18px;
+}
+.emoji-grid .side-empty {
+  grid-column: 1 / -1;
+}
+
+/* Campo de mensagem: formatação e menções */
+.composer-format {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+}
+.mention-list {
+  position: absolute;
+  right: 18px;
+  bottom: calc(100% - 2px);
+  left: 18px;
+  z-index: 5;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+.mention-list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mention-list li.on,
+.mention-list li:hover {
+  background: var(--hover);
+}
+.mention-list span:last-child {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

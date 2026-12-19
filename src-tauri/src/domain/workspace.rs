@@ -27,6 +27,8 @@ pub struct UserView {
     pub title: String,
     pub avatar: String,
     pub is_bot: bool,
+    /// Saiu da empresa: o nome ainda aparece nas mensagens antigas.
+    pub deleted: bool,
 }
 
 #[derive(Default)]
@@ -53,10 +55,35 @@ impl Workspace {
         self.users = users.into_iter().map(|u| (u.id.clone(), u)).collect();
     }
 
+    pub fn add_users(&mut self, users: Vec<User>) {
+        self.users.extend(users.into_iter().filter(|u| !u.id.is_empty()).map(|u| (u.id.clone(), u)));
+    }
+
+    /// Autores dessas mensagens que ainda não conhecemos.
+    pub fn unknown_users(&self, list: &[Message]) -> Vec<String> {
+        let mut out: Vec<String> =
+            list.iter().map(|m| m.user.clone()).filter(|u| !u.is_empty() && !self.users.contains_key(u)).collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Não lidas e última atividade que já existiam quando o app abriu.
+    pub fn set_counts(&mut self, counts: Vec<Count>) {
+        for c in counts {
+            self.bump(&c.id, &c.latest);
+            if c.has_unreads || c.mention_count > 0 {
+                self.unread.insert(c.id, (c.mention_count.max(1), c.mention_count));
+            }
+        }
+    }
+
+    /// A lista vem de users.conversations, que só traz conversas de que você participa
+    /// (e nem sempre manda `is_member`): aqui só saem as arquivadas.
     pub fn set_conversations(&mut self, list: Vec<Conversation>) {
         self.conversations = list
             .into_iter()
-            .filter(|c| !c.is_archived && (c.is_im || c.is_mpim || c.is_member || c.is_group))
+            .filter(|c| !c.is_archived)
             .map(|c| (c.id.clone(), c))
             .collect();
     }
@@ -72,13 +99,13 @@ impl Workspace {
     pub fn users(&self) -> Vec<UserView> {
         self.users
             .values()
-            .filter(|u| !u.deleted)
             .map(|u| UserView {
                 id: u.id.clone(),
                 name: u.label(),
                 title: u.profile.title.clone(),
                 avatar: u.profile.image_72.clone(),
                 is_bot: u.is_bot,
+                deleted: u.deleted,
             })
             .collect()
     }
@@ -242,8 +269,8 @@ mod tests {
         ]);
         w.set_conversations(vec![
             Conversation { id: "D1".into(), is_im: true, user: "U2".into(), ..Default::default() },
-            Conversation { id: "C1".into(), name: "geral".into(), is_channel: true, is_member: true, ..Default::default() },
-            Conversation { id: "C2".into(), name: "fora".into(), is_channel: true, ..Default::default() },
+            Conversation { id: "C1".into(), name: "geral".into(), is_channel: true, ..Default::default() },
+            Conversation { id: "C2".into(), name: "fora".into(), is_channel: true, is_archived: true, ..Default::default() },
             Conversation { id: "G1".into(), name: "mpdm-ana--bia--carlos-1".into(), is_mpim: true, ..Default::default() },
         ]);
         w
@@ -258,8 +285,22 @@ mod tests {
         let w = ws();
         let v = w.views(&|id| id == "D1");
         let names: Vec<_> = v.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["Ana", "ana, bia, carlos", "geral"], "canal sem participação fica de fora");
+        assert_eq!(names, ["Ana", "ana, bia, carlos", "geral"], "canal entra mesmo sem is_member; arquivado fica de fora");
         assert!(v[0].auto);
+    }
+
+    #[test]
+    fn contagem_inicial_e_pessoas_desconhecidas() {
+        let mut w = ws();
+        w.set_counts(vec![
+            Count { id: "C1".into(), latest: "9.0".into(), has_unreads: true, ..Default::default() },
+            Count { id: "D1".into(), latest: "8.0".into(), has_unreads: true, mention_count: 4 },
+        ]);
+        let c = w.view_of("C1", &|_| false).unwrap();
+        assert_eq!((c.unread, c.mentions, c.last_ts.as_str()), (1, 0, "9.0"));
+        let d = w.view_of("D1", &|_| false).unwrap();
+        assert_eq!((d.unread, d.mentions), (4, 4));
+        assert_eq!(w.unknown_users(&[m("U9", "1", "a"), m("U2", "2", "b"), m("U9", "3", "c")]), ["U9"]);
     }
 
     #[test]

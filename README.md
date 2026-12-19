@@ -12,10 +12,12 @@ Você entra com a sua conta, conversa normalmente e, em cada conversa, pode liga
 
 - **Slack completo para o dia a dia:**
   - canais, mensagens diretas e grupos;
-  - threads, reações, arquivos (abrem no navegador) e menções;
+  - histórico inteiro: role para cima e as mensagens antigas vão chegando;
+  - threads, reações, imagens na conversa, outros arquivos (abrem no navegador) e menções com `@`;
+  - cartões de apps (Jira, GitHub, CI) e emojis próprios do workspace;
   - formatação do Slack (negrito, código, citações, links, emoji);
   - mensagens chegam em tempo real, com "fulano está digitando".
-- **Não lidas e menções** na lista, notificações do sistema para diretas e menções.
+- **Não lidas e menções** na lista (com filtro e busca por `Ctrl+K`), notificações do sistema para diretas e menções.
 - **Respostas automáticas por conversa**, com o botão no topo de cada conversa aberta:
   - o Claude espera alguns segundos (20 por padrão), junta mensagens seguidas e só responde se você não responder antes;
   - em canais, responde só quando mencionam você (dá para mudar);

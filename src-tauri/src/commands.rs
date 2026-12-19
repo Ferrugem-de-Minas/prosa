@@ -94,19 +94,67 @@ pub fn list_users(st: State<'_, AppState>) -> Vec<UserView> {
     st.ws.lock().unwrap().users()
 }
 
+const PAGE: u32 = 80;
+
 /// Abre a conversa: busca as mensagens recentes e marca como lida.
 #[tauri::command]
-pub async fn open_conversation(st: State<'_, AppState>, id: String) -> R<Vec<Message>> {
+pub async fn open_conversation(app: AppHandle, st: State<'_, AppState>, id: String) -> R<HistoryPage> {
     let api = api(&st)?;
-    let list = api.history(&id, 80).await?;
-    if let Some(last) = list.last() {
+    let page = api.history_page(&id, PAGE, None).await?;
+    if let Some(last) = page.messages.last() {
         let _ = api.mark(&id, &last.ts).await;
     }
-    let mut ws = st.ws.lock().unwrap();
-    ws.set_history(&id, list.clone());
-    ws.mark_read(&id);
-    ws.open = Some(id);
-    Ok(list)
+    {
+        let mut ws = st.ws.lock().unwrap();
+        ws.set_history(&id, page.messages.clone());
+        ws.mark_read(&id);
+        ws.open = Some(id);
+    }
+    meet(&app, &page.messages);
+    Ok(page)
+}
+
+/// O pedaço do histórico antes da mensagem `before` (ao rolar para cima).
+#[tauri::command]
+pub async fn older_messages(app: AppHandle, st: State<'_, AppState>, id: String, before: String) -> R<HistoryPage> {
+    let page = api(&st)?.history_page(&id, PAGE, Some(&before)).await?;
+    meet(&app, &page.messages);
+    Ok(page)
+}
+
+/// Busca em segundo plano os autores que não vieram na lista de pessoas.
+fn meet(app: &AppHandle, list: &[Message]) {
+    let st = app.state::<AppState>();
+    let ids = st.ws.lock().unwrap().unknown_users(list);
+    let Some(api) = st.api().filter(|_| !ids.is_empty()) else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut found = Vec::new();
+        for id in ids.iter().take(20) {
+            if let Ok(u) = api.user(id).await {
+                found.push(u);
+            }
+        }
+        if !found.is_empty() {
+            app.state::<AppState>().ws.lock().unwrap().add_users(found);
+            let _ = tauri::Emitter::emit(&app, "conversations-changed", ());
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn mark_read(st: State<'_, AppState>, id: String, ts: String) -> R<()> {
+    Ok(api(&st)?.mark(&id, &ts).await?)
+}
+
+#[tauri::command]
+pub async fn list_emoji(st: State<'_, AppState>) -> R<std::collections::HashMap<String, String>> {
+    Ok(api(&st)?.emoji().await?)
+}
+
+#[tauri::command]
+pub async fn file_image(st: State<'_, AppState>, url: String) -> R<String> {
+    Ok(api(&st)?.image(&url).await?)
 }
 
 #[tauri::command]
@@ -129,8 +177,8 @@ pub async fn send_message(st: State<'_, AppState>, id: String, text: String, thr
 }
 
 #[tauri::command]
-pub async fn react(st: State<'_, AppState>, id: String, ts: String, name: String) -> R<()> {
-    Ok(api(&st)?.react(&id, &ts, &name).await?)
+pub async fn react(st: State<'_, AppState>, id: String, ts: String, name: String, add: bool) -> R<()> {
+    Ok(api(&st)?.react(&id, &ts, &name, add).await?)
 }
 
 #[tauri::command]

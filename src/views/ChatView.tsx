@@ -11,6 +11,9 @@ import { ThreadPanel } from "./ThreadPanel";
 export function ChatView({ c }: { c: ConversationView }) {
   const messages = useApp((s) => s.messages);
   const loading = useApp((s) => s.loading);
+  const hasMore = useApp((s) => s.hasMore);
+  const loadingOlder = useApp((s) => s.loadingOlder);
+  const loadOlder = useApp((s) => s.loadOlder);
   const thread = useApp((s) => s.thread);
   const user = useApp((s) => (c.kind === "direct" ? s.users[c.user] : undefined));
   const placeholder = c.kind === "channel" ? `Mensagem em #${c.name}` : `Mensagem para ${c.name}`;
@@ -40,11 +43,11 @@ export function ChatView({ c }: { c: ConversationView }) {
             <span className="spinner" /> Carregando mensagens…
           </div>
         ) : (
-          <MessageList messages={messages} channel={c.id} />
+          <MessageList key={`lista:${c.id}`} messages={messages} channel={c.id} hasMore={hasMore} loadingOlder={loadingOlder} onOlder={loadOlder} />
         )}
-        <Composer channel={c.id} placeholder={placeholder} />
+        <Composer key={`campo:${c.id}`} channel={c.id} placeholder={placeholder} />
       </section>
-      {thread && <ThreadPanel channel={c.id} />}
+      {thread && <ThreadPanel key={`thread:${thread.ts}`} channel={c.id} />}
     </div>
   );
 }

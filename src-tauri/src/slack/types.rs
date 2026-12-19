@@ -2,7 +2,8 @@
 //! Assim uma mudança pequena na API não derruba o app; os testes de contrato avisam se algo
 //! importante deixar de vir.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -57,7 +58,6 @@ pub struct Conversation {
     pub is_mpim: bool,
     pub is_private: bool,
     pub is_archived: bool,
-    pub is_member: bool,
     /// Em mensagens diretas, a outra pessoa.
     pub user: String,
     pub topic: Topic,
@@ -104,6 +104,87 @@ pub struct Message {
     pub edited: Option<Edited>,
     pub files: Vec<File>,
     pub reactions: Vec<Reaction>,
+    pub attachments: Vec<Attachment>,
+    #[serde(skip_serializing)]
+    pub blocks: Vec<Value>,
+    #[serde(skip_serializing)]
+    pub bot_profile: Option<BotProfile>,
+    /// Texto tirado dos blocos quando `text` vem vazio (comum em apps). Só para a tela.
+    pub block_text: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BotProfile {
+    #[serde(deserialize_with = "loose")]
+    pub name: String,
+}
+
+/// O cartão que apps (Jira, GitHub, CI...) e prévias de link penduram na mensagem.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Attachment {
+    #[serde(deserialize_with = "loose")]
+    pub pretext: String,
+    #[serde(deserialize_with = "loose")]
+    pub title: String,
+    #[serde(deserialize_with = "loose")]
+    pub title_link: String,
+    #[serde(deserialize_with = "loose")]
+    pub text: String,
+    #[serde(deserialize_with = "loose")]
+    pub fallback: String,
+    #[serde(deserialize_with = "loose")]
+    pub color: String,
+    #[serde(skip_serializing)]
+    pub blocks: Vec<Value>,
+}
+
+/// Aceita null ou outro tipo no lugar do texto: um cartão estranho não derruba o histórico.
+fn loose<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Value::deserialize(d)?.as_str().unwrap_or_default().to_string())
+}
+
+/// Junta os textos de uma lista de blocos do Slack, um por linha.
+fn blocks_text(blocks: &[Value]) -> String {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(o) => match o.get("text") {
+                Some(Value::String(s)) => out.push(s.clone()),
+                _ => ["text", "fields", "elements"].iter().filter_map(|k| o.get(*k)).for_each(|x| walk(x, out)),
+            },
+            _ => {}
+        }
+    }
+    let mut lines = Vec::new();
+    for b in blocks {
+        let mut parts = Vec::new();
+        walk(b, &mut parts);
+        if !parts.is_empty() {
+            lines.push(parts.join(" "));
+        }
+    }
+    lines.join("\n")
+}
+
+/// Contagem de não lidas e última mensagem de uma conversa.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Count {
+    pub id: String,
+    #[serde(deserialize_with = "loose")]
+    pub latest: String,
+    pub mention_count: u32,
+    pub has_unreads: bool,
+}
+
+/// Um pedaço do histórico e se há mensagens mais antigas.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HistoryPage {
+    pub messages: Vec<Message>,
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -120,6 +201,9 @@ pub struct File {
     pub title: String,
     pub mimetype: String,
     pub permalink: String,
+    pub thumb_360: String,
+    pub thumb_360_w: u32,
+    pub thumb_360_h: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -131,6 +215,25 @@ pub struct Reaction {
 }
 
 impl Message {
+    /// Completa o que a tela precisa: nome do app e texto que só existe nos blocos.
+    pub fn prepared(mut self) -> Self {
+        if self.username.is_empty() {
+            self.username = self.bot_profile.as_ref().map(|b| b.name.clone()).unwrap_or_default();
+        }
+        if self.text.trim().is_empty() {
+            self.block_text = blocks_text(&self.blocks);
+        }
+        for a in &mut self.attachments {
+            if a.text.is_empty() {
+                a.text = blocks_text(&a.blocks);
+            }
+            if a.text.is_empty() && a.title.is_empty() && a.pretext.is_empty() {
+                a.text = a.fallback.clone();
+            }
+        }
+        self
+    }
+
     /// Mensagens que uma pessoa escreveu (não entrada em canal, não edição de tópico...).
     pub fn is_plain(&self) -> bool {
         matches!(self.subtype.as_str(), "" | "thread_broadcast" | "file_share" | "me_message")
@@ -156,6 +259,21 @@ pub struct Meta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mensagem_de_app_tem_o_que_mostrar() {
+        let m: Message = serde_json::from_str(
+            r#"{"ts":"1.0","bot_id":"B1","text":"","bot_profile":{"name":"Jenkins"},
+            "blocks":[{"type":"header","text":{"type":"plain_text","text":"Build 42"}},
+              {"type":"section","fields":[{"type":"mrkdwn","text":"*ok*"},{"type":"mrkdwn","text":"2 min"}]}],
+            "attachments":[{"title":null,"color":"36a64f","fallback":"resumo"},
+              {"blocks":[{"type":"section","text":{"type":"mrkdwn","text":"dentro"}}]}]}"#,
+        )
+        .unwrap();
+        let m = m.prepared();
+        assert_eq!((m.username.as_str(), m.block_text.as_str()), ("Jenkins", "Build 42\n*ok* 2 min"));
+        assert_eq!((m.attachments[0].text.as_str(), m.attachments[1].text.as_str()), ("resumo", "dentro"));
+    }
 
     /// Formatos como a API devolve hoje. Se um campo importante mudar, este teste mostra.
     #[test]

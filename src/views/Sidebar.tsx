@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { api, errorText } from "../api/commands";
 import type { ConversationView } from "../api/types";
 import { Avatar } from "../components/Avatar";
@@ -15,15 +15,24 @@ export function Sidebar() {
   const settings = useApp((s) => s.settings);
   const paused = settings?.ai.paused ?? false;
 
+  const users = useApp((s) => s.users);
+  const selectedId = useApp((s) => s.selectedId);
+  const [onlyUnread, setOnlyUnread] = useState(false);
+
   const { channels, directs, autoCount } = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const list = f ? conversations.filter((c) => c.name.toLowerCase().includes(f)) : conversations;
+    const list = conversations.filter((c) => {
+      if (f) return c.name.toLowerCase().includes(f);
+      if (c.id === selectedId || c.unread > 0) return true;
+      // Diretas com quem já saiu da empresa só aparecem na busca.
+      return !onlyUnread && !(c.kind === "direct" && users[c.user]?.deleted);
+    });
     const channels = list.filter((c) => c.kind === "channel").sort((a, b) => a.name.localeCompare(b.name));
     const directs = list
       .filter((c) => c.kind !== "channel")
       .sort((a, b) => parseFloat(b.last_ts || "0") - parseFloat(a.last_ts || "0") || a.name.localeCompare(b.name));
     return { channels, directs, autoCount: conversations.filter((c) => c.auto).length };
-  }, [conversations, filter]);
+  }, [conversations, filter, users, selectedId, onlyUnread]);
 
   const togglePause = async () => {
     try {
@@ -55,31 +64,49 @@ export function Sidebar() {
           placeholder="Buscar conversa"
           value={filter}
           onChange={(e) => useApp.setState({ filter: e.target.value })}
+          onKeyDown={(e) => {
+            const first = channels[0] ?? directs[0];
+            if (e.key === "Enter" && filter.trim() && first) {
+              useApp.getState().select(first.id);
+              useApp.setState({ filter: "" });
+            } else if (e.key === "Escape") useApp.setState({ filter: "" });
+          }}
           spellCheck={false}
         />
+        <kbd>Ctrl K</kbd>
       </label>
+      <div className="side-filter" role="group" aria-label="Filtrar conversas">
+        <button aria-pressed={!onlyUnread} onClick={() => setOnlyUnread(false)}>
+          Todas
+        </button>
+        <button aria-pressed={onlyUnread} onClick={() => setOnlyUnread(true)}>
+          Não lidas
+        </button>
+      </div>
 
-      <div className={`autopilot ${paused ? "paused" : autoCount ? "on" : ""}`}>
-        <span className="autopilot-icon">
-          <Icon name="bot" size={16} />
-        </span>
-        <span className="autopilot-text">
-          <strong>{paused ? "IA pausada" : autoCount ? "IA respondendo" : "IA desligada"}</strong>
-          <span>
-            {autoCount === 0 ? "Ligue numa conversa" : autoCount === 1 ? "em 1 conversa" : `em ${autoCount} conversas`}
+      {autoCount > 0 && (
+        <div className={`autopilot ${paused ? "paused" : "on"}`}>
+          <span className="autopilot-icon">
+            <Icon name="bot" size={16} />
           </span>
-        </span>
-        {autoCount > 0 && (
+          <span className="autopilot-text">
+            <strong>{paused ? "IA pausada" : "IA respondendo"}</strong>
+            <span>
+              {autoCount === 1 ? "em 1 conversa" : `em ${autoCount} conversas`}
+            </span>
+          </span>
           <button className="icon-btn" onClick={togglePause} title={paused ? "Retomar" : "Pausar tudo"} aria-label={paused ? "Retomar" : "Pausar tudo"}>
             <Icon name={paused ? "play" : "pause"} size={14} />
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="lists">
-        <Section title="Canais" items={channels} />
-        <Section title="Mensagens diretas" items={directs} />
-        {conversations.length > 0 && channels.length + directs.length === 0 && <p className="side-empty">Nada com “{filter}”.</p>}
+        <Section title="Canais" items={channels} full={!!filter.trim()} />
+        <Section title="Mensagens diretas" items={directs} limit={20} full={!!filter.trim()} />
+        {conversations.length > 0 && channels.length + directs.length === 0 && (
+          <p className="side-empty">{filter.trim() ? `Nada com “${filter}”.` : "Tudo lido por aqui."}</p>
+        )}
       </div>
 
       <footer className="side-foot">
@@ -98,16 +125,33 @@ export function Sidebar() {
   );
 }
 
-function Section({ title, items }: { title: string; items: ConversationView[] }) {
+/** Seção que recolhe. Recolhida ou cortada em `limit`, nunca esconde não lidas nem a aberta. */
+function Section({ title, items, limit = Infinity, full }: { title: string; items: ConversationView[]; limit?: number; full: boolean }) {
+  const key = `prosa.recolhida.${title}`;
+  const [closed, setClosed] = useState(() => localStorage.getItem(key) === "1");
+  const [all, setAll] = useState(false);
+  const selectedId = useApp((s) => s.selectedId);
   if (!items.length) return null;
+  const toggle = () => {
+    localStorage.setItem(key, closed ? "0" : "1");
+    setClosed(!closed);
+  };
+  const shown = full ? items : items.filter((c, i) => (!closed && (all || i < limit)) || c.unread > 0 || c.id === selectedId);
   return (
     <section className="section">
-      <div className="section-head">{title}</div>
+      <button className={`section-head ${closed ? "closed" : ""}`} onClick={toggle} aria-expanded={!closed}>
+        <Icon name="chevron" size={12} /> {title}
+      </button>
       <ul>
-        {items.map((c) => (
+        {shown.map((c) => (
           <Row key={c.id} c={c} />
         ))}
       </ul>
+      {!full && !closed && items.length > limit && (
+        <button className="row more" onClick={() => setAll(!all)}>
+          {all ? "Mostrar menos" : `Mostrar todas (${items.length})`}
+        </button>
+      )}
     </section>
   );
 }

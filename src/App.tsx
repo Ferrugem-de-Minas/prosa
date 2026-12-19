@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { api, errorText } from "./api/commands";
 import type { Activity, ClaudeStatus, Connection, ConversationView, Message } from "./api/types";
 import { Icon } from "./components/Icon";
+import { setCustomEmoji } from "./lib/emoji";
 import { useApp, useSelected } from "./state/store";
 import { ActivityPanel } from "./views/ActivityPanel";
 import { ChatView } from "./views/ChatView";
@@ -21,11 +22,34 @@ async function init() {
     await st.refreshOverview();
     await st.refreshSettings();
     if (useApp.getState().overview?.connection.state !== "signed_out") await st.loadWorkspace();
+    loadEmoji();
   } catch (e) {
     // Sem a visão geral não há o que mostrar: a tela de início explica e deixa tentar de novo.
     if (!useApp.getState().overview) useApp.setState({ bootError: errorText(e) });
     else st.notify(errorText(e), "error");
   }
+}
+
+let emojiTeam = "";
+
+/** Emojis próprios do workspace, uma vez por conta. Sem eles aparece o :nome:. */
+async function loadEmoji() {
+  const team = useApp.getState().overview?.session?.team_id;
+  if (!team || team === emojiTeam) return;
+  emojiTeam = team;
+  try {
+    setCustomEmoji(await api.emoji());
+    useApp.setState((s) => ({ messages: [...s.messages] }));
+  } catch {
+    emojiTeam = "";
+  }
+}
+
+/** Avisa o Slack que você viu o que chegou na conversa aberta, se a janela está em foco. */
+function markSeen(channel: string | null) {
+  const { selectedId, messages } = useApp.getState();
+  const last = messages[messages.length - 1];
+  if (channel && channel === selectedId && last && document.hasFocus()) api.markRead(channel, last.ts).catch(() => {});
 }
 
 export default function App() {
@@ -44,9 +68,13 @@ export default function App() {
       listen("conversations-changed", () => {
         s().refreshOverview();
         s().loadWorkspace();
+        loadEmoji();
       }),
       listen<ConversationView>("conversation-updated", (e) => s().upsertConversation(e.payload)),
-      listen<{ channel: string; message: Message }>("slack-message", (e) => s().onMessage(e.payload.channel, e.payload.message)),
+      listen<{ channel: string; message: Message }>("slack-message", (e) => {
+        s().onMessage(e.payload.channel, e.payload.message);
+        if (e.payload.message.user !== s().overview?.session?.user_id) markSeen(e.payload.channel);
+      }),
       listen<{ channel: string; message: Message }>("slack-changed", (e) => s().onChanged(e.payload.channel, e.payload.message)),
       listen<{ channel: string; ts: string }>("slack-deleted", (e) => s().onDeleted(e.payload.channel, e.payload.ts)),
       listen<{ channel: string; ts: string; user: string; name: string; added: boolean }>("slack-reaction", (e) =>
@@ -77,7 +105,20 @@ export default function App() {
       started = true;
       init();
     }
-    return () => unlisten.forEach((p) => p.then((f) => f()));
+    const onFocus = () => markSeen(s().selectedId);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>(".search input")?.select();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("keydown", onKey);
+      unlisten.forEach((p) => p.then((f) => f()));
+    };
   }, []);
 
   if (!overview) return <Boot />;

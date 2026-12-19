@@ -17,6 +17,8 @@ interface AppStore {
   selectedId: string | null;
   messages: Message[];
   loading: boolean;
+  hasMore: boolean;
+  loadingOlder: boolean;
   thread: ThreadState | null;
   typing: Record<string, { user: string; until: number }>;
   activity: Activity[];
@@ -31,6 +33,7 @@ interface AppStore {
   refreshOverview: () => Promise<void>;
   loadWorkspace: () => Promise<void>;
   select: (id: string) => Promise<void>;
+  loadOlder: () => Promise<void>;
   openThread: (ts: string) => Promise<void>;
   closeThread: () => void;
   upsertConversation: (c: ConversationView) => void;
@@ -80,6 +83,8 @@ export const useApp = create<AppStore>((set, get) => ({
   selectedId: null,
   messages: [],
   loading: false,
+  hasMore: false,
+  loadingOlder: false,
   thread: null,
   typing: {},
   activity: [],
@@ -101,13 +106,32 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   select: async (id) => {
-    set({ selectedId: id, messages: [], loading: true, thread: null });
+    set({ selectedId: id, messages: [], loading: true, hasMore: false, loadingOlder: false, thread: null });
     try {
-      const messages = await api.open(id);
-      if (get().selectedId === id) set({ messages, loading: false });
+      const page = await api.open(id);
+      if (get().selectedId === id) set({ messages: page.messages, hasMore: page.has_more, loading: false });
       set((s) => ({ conversations: s.conversations.map((c) => (c.id === id ? { ...c, unread: 0, mentions: 0 } : c)) }));
     } catch (e) {
-      set({ loading: false });
+      if (get().selectedId === id) set({ loading: false });
+      get().notify(errorText(e), "error");
+    }
+  },
+
+  loadOlder: async () => {
+    const { selectedId: id, messages, hasMore, loadingOlder } = get();
+    if (!id || !messages.length || !hasMore || loadingOlder) return;
+    set({ loadingOlder: true });
+    try {
+      const page = await api.older(id, messages[0].ts);
+      if (get().selectedId !== id) return;
+      set((s) => {
+        const known = new Set(s.messages.map((m) => m.ts));
+        const older = page.messages.filter((m) => !known.has(m.ts));
+        return { messages: [...older, ...s.messages], hasMore: page.has_more && older.length > 0, loadingOlder: false };
+      });
+    } catch (e) {
+      // Sem insistir sozinho: o botão "Carregar mensagens anteriores" continua no topo.
+      if (get().selectedId === id) set({ loadingOlder: false });
       get().notify(errorText(e), "error");
     }
   },

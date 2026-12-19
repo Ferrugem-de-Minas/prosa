@@ -38,11 +38,11 @@ pub fn parse(text: &str) -> Option<RtmEvent> {
         "message" => match s("subtype").as_str() {
             "message_changed" => RtmEvent::Changed {
                 channel: s("channel"),
-                message: serde_json::from_value(v.get("message")?.clone()).ok()?,
+                message: serde_json::from_value::<Message>(v.get("message")?.clone()).ok()?.prepared(),
             },
             "message_deleted" => RtmEvent::Deleted { channel: s("channel"), ts: s("deleted_ts") },
             "message_replied" => return None,
-            _ => RtmEvent::Message { channel: s("channel"), message: serde_json::from_value(v.clone()).ok()? },
+            _ => RtmEvent::Message { channel: s("channel"), message: serde_json::from_value::<Message>(v.clone()).ok()?.prepared() },
         },
         "channel_marked" | "im_marked" | "group_marked" | "mpim_marked" => {
             RtmEvent::Marked { channel: s("channel"), ts: s("ts") }

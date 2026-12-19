@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-older-messages"
+description = "Enables the older_messages command without any pre-configured scope."
+commands.allow = ["older_messages"]
+
+[[permission]]
+identifier = "deny-older-messages"
+description = "Denies the older_messages command without any pre-configured scope."
+commands.deny = ["older_messages"]
