@@ -13,4 +13,4 @@ Este arquivo orienta o Claude Code quando o workflow `automanutencao` encontra u
   evento que importa vira variante de `RtmEvent` e é tratado em `slack/mod.rs`.
 - Nunca grave token, cookie ou chave em arquivo, log ou commit.
 - Os testes `slack::fake` simulam o Slack localmente; atualize-os junto quando o formato mudar.
-- Commits e PRs em português, curtos e claros.
+- Commits e PRs em inglês, curtos e claros (veja [CLAUDE.md](CLAUDE.md)).
