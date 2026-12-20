@@ -31,6 +31,26 @@ use tokio::sync::watch;
 
 pub const MINIMIZED_ARG: &str = "--minimized";
 
+/// O que fazer com os argumentos de `prosa` (sem o nome do programa).
+#[derive(Debug, PartialEq)]
+pub enum Launch {
+    /// A janela, como no menu de aplicativos ou ao entrar no computador.
+    App,
+    /// `prosa mcp`: o servidor MCP do terminal.
+    Mcp,
+    /// Um comando que esta versão não conhece, de uma versão mais nova ou de outro programa.
+    /// Abrir a janela aqui faria o Prosa aparecer sozinho a cada vez que alguém o chamasse.
+    Unknown(String),
+}
+
+pub fn launch(args: impl IntoIterator<Item = String>) -> Launch {
+    match args.into_iter().find(|a| !a.starts_with('-')) {
+        None => Launch::App,
+        Some(cmd) if cmd == "mcp" => Launch::Mcp,
+        Some(cmd) => Launch::Unknown(cmd),
+    }
+}
+
 pub struct AppState {
     pub settings: SettingsStore,
     pub accounts: AccountStore,
@@ -89,7 +109,12 @@ pub async fn refresh_claude(app: &tauri::AppHandle) -> ai::claude_code::Status {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        // Só traz a janela quando alguém abre o Prosa, não quando chamam um comando dele.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if launch(args.into_iter().skip(1)) == Launch::App {
+                tray::show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -196,4 +221,22 @@ pub fn run() {
             updater::install_on_exit(handle);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn so_abre_a_janela_sem_comando() {
+        assert_eq!(launch(args(&[])), Launch::App);
+        assert_eq!(launch(args(&[MINIMIZED_ARG])), Launch::App);
+        assert_eq!(launch(args(&["mcp"])), Launch::Mcp);
+        assert_eq!(launch(args(&["--minimized", "mcp"])), Launch::Mcp);
+        assert_eq!(launch(args(&["serve"])), Launch::Unknown("serve".into()));
+    }
 }
