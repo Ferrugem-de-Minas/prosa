@@ -11,6 +11,7 @@ mod ai;
 mod commands;
 mod domain;
 mod infra;
+pub mod mcp;
 mod slack;
 mod tray;
 mod updater;
@@ -116,6 +117,8 @@ pub fn run() {
                 claude_login: tokio::sync::Mutex::new(None),
                 claude_dir: app.path().app_cache_dir()?.join("claude"),
             });
+            app.manage(mcp::McpState::default());
+            mcp::start(&handle);
             tray::create(&handle)?;
             if !minimized {
                 tray::show_main(&handle);
@@ -179,12 +182,17 @@ pub fn run() {
             commands::claude_status,
             commands::claude_login_start,
             commands::claude_login_code,
+            mcp::mcp_command,
+            mcp::mcp_attention,
+            mcp::mcp_ready,
+            mcp::mcp_reply,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Prosa");
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            mcp::stop();
             updater::install_on_exit(handle);
         }
     });

@@ -1,0 +1,737 @@
+[
+  {
+    "name": "list_conversations",
+    "description": "Lists channels, groups and direct messages, the most recent first, with unread messages and mentions.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string",
+          "description": "Part of the name."
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "Only with unread messages."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "channel",
+            "direct",
+            "group"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "(100 by default)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_people",
+    "description": "Finds people of the workspace by name, user name, email or title.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "(20 by default)."
+        }
+      },
+      "required": [
+        "search"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "read_messages",
+    "description": "Reads the messages of a conversation, oldest first. It does not mark them as read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "before": {
+          "type": "string",
+          "description": "Only messages before this one (ts), to go further back."
+        },
+        "around": {
+          "type": "string",
+          "description": "The messages around this one (ts), such as one found by search_messages."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "read_thread",
+    "description": "Reads the replies of a message.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "message": {
+          "type": "string",
+          "description": "The ts of the message that started the thread."
+        }
+      },
+      "required": [
+        "conversation",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "search_messages",
+    "description": "Searches messages in the whole workspace, or in one conversation. Accepts the Slack filters, such as from:, in:, before: and has:link.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "conversation": {
+          "type": "string",
+          "description": "Id or name, to search only there."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "mark_read",
+    "description": "Marks a conversation as read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "Sends a message as the user. The user sees the exact text and confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "text": {
+          "type": "string",
+          "description": "In Slack formatting: *bold*, _italic_, `code`. Write @Full Name to mention someone."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message to reply to in its thread."
+        }
+      },
+      "required": [
+        "conversation",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "react",
+    "description": "Adds or removes a reaction to a message, as the user. The user confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "message": {
+          "type": "string",
+          "description": "The ts of the message."
+        },
+        "emoji": {
+          "type": "string",
+          "description": "Name of the emoji, such as white_check_mark."
+        },
+        "remove": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversation",
+        "message",
+        "emoji"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "search_emoji",
+    "description": "Finds the names of emojis, including the ones of the workspace.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "search"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "suggest_reply",
+    "description": "Asks the Claude configured in Prosa for a draft reply, with the instructions the user saved. It sends nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "hint": {
+          "type": "string",
+          "description": "What the reply should say."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message that started the thread."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "open_conversation",
+    "description": "Shows a conversation in the Prosa window, which marks it as read. With a message, shows what is around it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "message": {
+          "type": "string",
+          "description": "The ts of a message."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message that started the thread."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_favorites",
+    "description": "Lists the favorites and the sections of the sidebar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_favorite",
+    "description": "Adds a conversation to the favorites, or removes it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversation",
+        "on"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_auto_replies",
+    "description": "Shows the conversations where the AI replies automatically, with the instructions of each one, and whether it is paused.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_auto_reply",
+    "description": "Turns the automatic replies of a conversation on or off, or changes its instructions. Turning them on waits for the user to confirm in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "instructions": {
+          "type": "string",
+          "description": "What the AI should do in this conversation. Replaces the text."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "pause_auto_replies",
+    "description": "Pauses all the automatic replies, or resumes them. Resuming waits for the user to confirm in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paused"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "view_ai_activity",
+    "description": "Shows what the AI did by itself: replies, what it skipped and what needs the user.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300,
+          "description": "(50 by default)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "record_voice_message",
+    "description": "Records a voice message with the microphone of this computer: start, stop and cancel. Starting waits for the user to confirm in the Prosa window. Send it with send_voice_message.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "start",
+            "stop",
+            "cancel"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "send_voice_message",
+    "description": "Sends the recorded voice message as the user. The user confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message to reply to in its thread."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "view_status",
+    "description": "Shows the connection with Slack, the accounts, the Claude account and the version.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "reconnect",
+    "description": "Tries to connect to Slack again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "sign_in",
+    "description": "Opens the Slack login window, for the user to sign in to one more workspace.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "with_token": {
+          "type": "boolean",
+          "description": "The user types the token and cookie in the Prosa window, instead of logging in on the Slack page."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "switch_account",
+    "description": "Switches to another signed-in workspace.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "description": "Id or name."
+        }
+      },
+      "required": [
+        "workspace"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "sign_out",
+    "description": "Signs out of the current workspace and forgets its session. The user confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "connect_claude",
+    "description": "Opens the Claude login page for the AI of Prosa to use the subscription of the user. If the page shows a code, call it again with type_code.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "type_code": {
+          "type": "boolean",
+          "description": "The user types in the Prosa window the code that the page showed."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "set_claude_key",
+    "description": "Saves the Claude API key that the user types in the Prosa window, or deletes the saved one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "delete": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "view_settings",
+    "description": "Shows the preferences.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "edit_settings",
+    "description": "Changes the preferences. Only the given ones change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "launch_at_login": {
+          "type": "boolean"
+        },
+        "start_minimized": {
+          "type": "boolean"
+        },
+        "close_to_tray": {
+          "type": "boolean"
+        },
+        "notifications": {
+          "type": "boolean"
+        },
+        "engine": {
+          "type": "string",
+          "enum": [
+            "subscription",
+            "api"
+          ],
+          "description": "Where the AI comes from: the Claude subscription or an API key."
+        },
+        "model": {
+          "type": "string",
+          "description": "Id of the Claude model."
+        },
+        "persona": {
+          "type": "string",
+          "description": "How the user writes and what the AI should know, for all conversations. Replaces the text."
+        },
+        "signature_on": {
+          "type": "boolean",
+          "description": "Add a mark to the messages that the AI sends by itself. Turning it off waits for the user to confirm."
+        },
+        "signature": {
+          "type": "string"
+        },
+        "delay_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600,
+          "description": "Wait before replying automatically."
+        },
+        "max_per_hour": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Limit of automatic replies."
+        },
+        "max_in_a_row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Automatic replies in a row in one conversation."
+        },
+        "channels_only_mentions": {
+          "type": "boolean",
+          "description": "In channels, reply only when the user is mentioned."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "view_diagnostics",
+    "description": "Shows the Slack events that this version does not know.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "undo",
+    "description": "Undoes the last thing asked from the terminal: all consecutive changes with less than a minute between them. It covers reactions, favorites, automatic replies and preferences. Sent messages are not undone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  }
+]

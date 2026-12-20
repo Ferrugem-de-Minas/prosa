@@ -1,0 +1,107 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import source from "./handle.ts?raw";
+import tools from "./tools.json";
+
+// Um Slack de mentira, com o que os comandos do Rust fariam.
+const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[] }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string, a: any) => {
+    db.calls.push([cmd, a]);
+    switch (cmd) {
+      case "older_messages": return { messages: db.history, has_more: true };
+      case "send_message": return { ts: "9.0", user: "U1", text: a.text, thread_ts: "", files: [], reactions: [], attachments: [], reply_count: 0 };
+      case "open_direct": return { id: "D9", name: "Bruno Lima", kind: "direct", user: a.user, unread: 0, mentions: 0, last_ts: "", topic: "", is_private: true, auto: false };
+      case "get_rule": return { ...db.rule };
+      case "set_rule": return void (db.rule = a.rule);
+      case "get_settings": return structuredClone(db.settings);
+      case "save_settings": return void (db.settings = { ...a.settings, launch_at_login: a.launchAtLogin, has_claude_key: false });
+      case "set_paused": return void (db.settings.ai.paused = a.paused);
+      case "list_sections": return [];
+    }
+  },
+}));
+
+const { api } = await import("../api/commands");
+const { useApp } = await import("../state/store");
+const { handlers } = await import("./handle");
+const { DECLINED, history, run, testCall } = await import("./bridge");
+const go = (name: string, args: any = {}, call = testCall()) => run(handlers, name, args, call);
+const called = (cmd: string) => db.calls.filter(([c]) => c === cmd).map(([, a]) => a);
+
+const user = (id: string, name: string) => ({ id, name, title: "", avatar: "", is_bot: false, deleted: false, real_name: name, handle: name.split(" ")[0].toLowerCase(), email: `${id}@example.com` });
+const conversation = (id: string, name: string, extra = {}) => ({ id, name, kind: "channel" as const, is_private: false, topic: "", user: "", unread: 0, mentions: 0, last_ts: "1.0", auto: false, ...extra });
+const message = (text: string, extra = {}) => ({ ts: "1700000000.0001", user: "U2", bot_id: "", username: "", text, subtype: "", thread_ts: "", reply_count: 0, edited: null, files: [], reactions: [], attachments: [], block_text: "", ...extra });
+
+beforeEach(() => {
+  db.calls = [];
+  db.rule = { enabled: false, instructions: "" };
+  db.history = [];
+  db.settings = { close_to_tray: true, start_minimized: false, notifications: true, launch_at_login: false, has_claude_key: false, ai: { engine: "subscription", model: "m", paused: false, persona: "", signature_on: true, signature: "s", delay_secs: 20, max_per_hour: 20, max_in_a_row: 4, channels_only_mentions: true } };
+  history.set([]);
+  useApp.setState({
+    overview: { connection: { state: "online", message: "" }, session: { team_id: "T", team_name: "Acme", team_url: "", user_id: "U1", user_name: "ana" }, accounts: [], claude_ready: true, version: "1" },
+    users: { U1: user("U1", "Ana Souza"), U2: user("U2", "Bruno Lima") },
+    conversations: [conversation("C1", "geral"), conversation("C2", "vendas")],
+    sections: [],
+  });
+});
+
+it("toda ferramenta descrita existe, e toda ação da api tem ferramenta", () => {
+  expect(Object.keys(handlers).sort()).toEqual(tools.map((t) => t.name).sort());
+  // Passam pela store, ou só servem para desenhar a tela.
+  const elsewhere = ["users", "groups", "open", "emoji", "fileImage", "fileAudio", "sections", "setStar", "close"];
+  expect(Object.keys(api).filter((m) => !new RegExp(`api\\.${m}\\b`).test(source) && !elsewhere.includes(m))).toEqual([]);
+});
+
+it("enviar mostra o texto exato, marca a pessoa certa e depende da confirmação", async () => {
+  await expect(go("send_message", { conversation: "geral", text: "oi" }, testCall(() => null))).rejects.toThrow(DECLINED);
+  expect(called("send_message")).toEqual([]);
+  const call = testCall();
+  await go("send_message", { conversation: "#Geral", text: "oi @Bruno Lima, tudo bem?" }, call);
+  expect(call.asked[0]).toContain("oi @Bruno Lima, tudo bem?");
+  expect(call.asked[0]).toContain("Menciona: Bruno Lima");
+  expect(called("send_message")[0]).toMatchObject({ id: "C1", text: "oi <@U2>, tudo bem?" });
+});
+
+it("avisa quando a mensagem chama todo mundo", async () => {
+  const call = testCall();
+  await go("send_message", { conversation: "geral", text: "@here reunião" }, call);
+  expect(call.asked[0]).toContain("Avisa todo mundo");
+});
+
+it("ler não marca como lida, mostra nomes e esconde segredos", async () => {
+  db.history = [message("oi <@U1>, veja <https://x.example.com|o link> &amp; a senha: hunter22")];
+  const out = await go("read_messages", { conversation: "geral" });
+  expect(out).toContain("Bruno Lima: oi @Ana Souza, veja o link (https://x.example.com) & a senha: ‹hidden›");
+  expect(called("mark_read").length + called("open_conversation").length).toBe(0);
+});
+
+it("só abre conversa nova com alguém na hora de enviar", async () => {
+  await expect(go("read_messages", { conversation: "Bruno Lima" })).rejects.toThrow("no conversation with Bruno");
+  expect(called("open_direct")).toEqual([]);
+  await go("send_message", { conversation: "bruno", text: "oi" });
+  expect(called("send_message")[0].id).toBe("D9");
+  await expect(go("read_messages", { conversation: "gerla" })).rejects.toThrow("not found");
+});
+
+it("ligar a IA pede confirmação; desligar não; e tudo volta", async () => {
+  await expect(go("set_auto_reply", { conversation: "geral", on: true }, testCall(() => null))).rejects.toThrow(DECLINED);
+  await go("set_auto_reply", { conversation: "geral", on: true, instructions: "seja breve" });
+  expect(db.rule).toEqual({ enabled: true, instructions: "seja breve" });
+  await go("undo");
+  expect(db.rule.enabled).toBe(false);
+  const call = testCall();
+  await go("pause_auto_replies", { paused: true }, call);
+  expect(call.asked).toEqual([]);
+  expect(db.settings.ai.paused).toBe(true);
+  await expect(go("undo")).rejects.toThrow("nothing done");
+});
+
+it("preferências mudam só o pedido, e tirar a marca da IA pergunta antes", async () => {
+  await go("edit_settings", { delay_seconds: 60, notifications: false });
+  expect(db.settings).toMatchObject({ notifications: false, close_to_tray: true, ai: { delay_secs: 60, max_per_hour: 20 } });
+  await expect(go("edit_settings", { signature_on: false }, testCall(() => null))).rejects.toThrow(DECLINED);
+  await go("undo");
+  expect(db.settings).toMatchObject({ notifications: true, ai: { delay_secs: 20 } });
+});

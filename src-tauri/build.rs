@@ -42,6 +42,10 @@ fn main() {
         "claude_status",
         "claude_login_start",
         "claude_login_code",
+        "mcp_command",
+        "mcp_attention",
+        "mcp_ready",
+        "mcp_reply",
     ])))
     .expect("falha no build do Tauri");
 }

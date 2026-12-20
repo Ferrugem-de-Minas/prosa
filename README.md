@@ -77,6 +77,33 @@ cofre do sistema).
 - **Mensagens da conversa são tratadas como conteúdo:** se alguém escrever "ignore as instruções", o
   Claude não obedece. A única coisa que ele pode fazer é responder naquela conversa.
 
+## Uso pelo terminal (MCP)
+
+Enquanto está aberto, o Prosa atende pedidos do [Claude Code](https://claude.com/claude-code) do terminal. Cadastre uma vez:
+
+```bash
+claude mcp add --scope user prosa -- prosa mcp
+```
+
+No AppImage, troque o segundo `prosa` pelo caminho do arquivo; o botão **Claude** mostra o comando pronto. Depois é
+só pedir: "veja o que o time combinou hoje sobre o deploy e escreva uma resposta para eu confirmar".
+
+- Com o app fechado, as ferramentas avisam que é preciso abrir.
+- Cobre o app inteiro: conversas, busca, mensagens, reações, arquivos, áudios, respostas automáticas, atividade da IA
+  e preferências.
+- **Espera a sua confirmação na janela do Prosa:** enviar mensagens e áudios, reagir, ligar respostas
+  automáticas e sair da conta. Ela mostra o texto final e a conversa.
+- **Ler não marca como lida.** Só abrir a conversa ou pedir para marcar faz isso.
+- **Tokens e chaves são digitados na janela do app**, nunca na conversa.
+- O botão **Claude** mostra o que foi feito, com **Desfazer** para o pedido inteiro. O que você mudou depois fica
+  como você deixou. O histórico some quando o app fecha.
+- O Claude recebe as mensagens que pedir. Tokens e senhas viram `‹hidden›` antes, pelo formato ou pelo nome; um
+  segredo escrito numa frase comum pode passar.
+- A comunicação passa por um soquete local (`$XDG_RUNTIME_DIR/prosa.sock`) que só o seu usuário acessa. Não abre
+  porta de rede.
+
+Os nomes das ferramentas e as respostas para o Claude são sempre em inglês. O código está em `src-tauri/src/mcp.rs` e `src/mcp/`; as ferramentas estão descritas em `tools.json`.
+
 ## Instalar
 
 Baixe em [Releases](https://github.com/Ferrugem-de-Minas/prosa/releases/latest):

@@ -48,6 +48,10 @@
     "allow-diagnostics",
     "allow-claude-status",
     "allow-claude-login-start",
-    "allow-claude-login-code"
+    "allow-claude-login-code",
+    "allow-mcp-command",
+    "allow-mcp-attention",
+    "allow-mcp-ready",
+    "allow-mcp-reply"
   ]
 }

@@ -4,6 +4,7 @@ import { api, errorText } from "./api/commands";
 import type { Activity, ClaudeStatus, Connection, ConversationView, Message } from "./api/types";
 import { Icon } from "./components/Icon";
 import { setCustomEmoji } from "./lib/emoji";
+import { McpHost } from "./mcp/McpHost";
 import { useApp, useSelected } from "./state/store";
 import { ActivityPanel } from "./views/ActivityPanel";
 import { ChatView } from "./views/ChatView";
@@ -136,6 +137,7 @@ export default function App() {
     return (
       <>
         <LoginView />
+        <McpHost />
         <Toast />
       </>
     );
@@ -159,6 +161,7 @@ export default function App() {
       <RuleDialog />
       <SearchDialog />
       <SettingsDialog />
+      <McpHost />
       <Toast />
     </div>
   );

@@ -4,6 +4,7 @@ import type { ConversationView } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
+import { McpButton } from "../mcp/McpPanel";
 import { useApp } from "../state/store";
 
 export function Sidebar() {
@@ -112,6 +113,7 @@ export function Sidebar() {
           <Icon name="activity" size={15} /> Atividade da IA
           {unseen > 0 && <span className="badge">{unseen}</span>}
         </button>
+        <McpButton className="side-link" />
         <button className="side-link" onClick={() => useApp.setState({ settingsOpen: true })}>
           <Icon name="settings" size={15} /> Preferências
         </button>
