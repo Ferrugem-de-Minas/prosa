@@ -93,7 +93,7 @@ jobs:
             - Mexa só em src-tauri/src/slack/ (e nos testes de lá). Não mexa em segredos, workflows nem na IA.
             - Rode `cargo test --manifest-path src-tauri/Cargo.toml` e garanta que tudo passa.
               Atualize os testes de formato em src-tauri/src/slack/types.rs com o formato novo.
-            - Crie um branch automanutencao/<data>, faça commit em português e abra um pull request
+            - Crie um branch automanutencao/<data>, faça commit em inglês e abra um pull request em inglês
               com `gh pr create`, explicando o que mudou no Slack e como você corrigiu.
             - Se não tiver certeza do que mudou, não chute: abra o PR só com a análise e marque como rascunho.
             - Antes, veja com `gh pr list` se já existe PR aberto da automanutenção; se existir, não abra outro.
