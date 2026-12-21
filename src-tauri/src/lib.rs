@@ -63,6 +63,8 @@ pub struct AppState {
     pub session: Mutex<Option<Session>>,
     pub api: Mutex<Option<SlackApi>>,
     pub stop: Mutex<Option<watch::Sender<bool>>>,
+    /// De quem o tempo real acompanha a presença (online ou ausente).
+    pub presence_people: Mutex<Option<watch::Sender<Vec<String>>>>,
     pub connection: Mutex<Connection>,
     /// Login do Claude Code (assinatura): conferido ao abrir e depois de cada login.
     pub claude: Mutex<ai::claude_code::Status>,
@@ -137,6 +139,7 @@ pub fn run() {
                 session: Mutex::new(None),
                 api: Mutex::new(None),
                 stop: Mutex::new(None),
+                presence_people: Mutex::new(None),
                 connection: Mutex::new(Connection { state: "connecting".into(), message: String::new() }),
                 claude: Mutex::new(Default::default()),
                 claude_login: tokio::sync::Mutex::new(None),
@@ -176,6 +179,7 @@ pub fn run() {
             commands::list_conversations,
             commands::list_users,
             commands::list_groups,
+            commands::list_presence,
             commands::open_conversation,
             commands::close_conversation,
             commands::thread,
@@ -193,6 +197,7 @@ pub fn run() {
             commands::audio_stop,
             commands::audio_cancel,
             commands::audio_send,
+            commands::send_files,
             commands::send_message,
             commands::react,
             commands::get_rule,

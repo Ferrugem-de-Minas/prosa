@@ -126,6 +126,13 @@ export interface HitPage {
   pages: number;
 }
 
+/** Arquivo a enviar: os bytes em base64 (da tela) ou o caminho no disco (do terminal). */
+export interface OutgoingFile {
+  name?: string;
+  data?: string;
+  path?: string;
+}
+
 export interface Recording {
   url: string;
   seconds: number;

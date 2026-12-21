@@ -17,6 +17,8 @@ interface AppStore {
   conversations: ConversationView[];
   users: Record<string, UserView>;
   groups: Record<string, Group>;
+  /** Pessoa -> ativa (online) agora. Quem não está aqui, o Slack ainda não contou. */
+  presence: Record<string, boolean>;
   selectedId: string | null;
   messages: Message[];
   loading: boolean;
@@ -94,6 +96,7 @@ export const useApp = create<AppStore>((set, get) => ({
   claude: null,
   conversations: [],
   users: {},
+  presence: {},
   groups: {},
   selectedId: null,
   messages: [],
@@ -117,8 +120,14 @@ export const useApp = create<AppStore>((set, get) => ({
   refreshOverview: async () => set({ overview: await api.overview() }),
 
   loadWorkspace: async () => {
-    const [conversations, users, groups, activity] = await Promise.all([api.conversations(), api.users(), api.groups(), api.activity()]);
-    set({ conversations, users: Object.fromEntries(users.map((u) => [u.id, u])), groups: Object.fromEntries(groups.map((g) => [g.id, g])), activity });
+    const [conversations, users, groups, activity, presence] = await Promise.all([api.conversations(), api.users(), api.groups(), api.activity(), api.presence()]);
+    set((s) => ({
+      conversations,
+      users: Object.fromEntries(users.map((u) => [u.id, u])),
+      groups: Object.fromEntries(groups.map((g) => [g.id, g])),
+      activity,
+      presence: { ...s.presence, ...presence },
+    }));
     const { selectedId } = get();
     if (selectedId && !conversations.some((c) => c.id === selectedId)) set({ selectedId: null, messages: [] });
   },

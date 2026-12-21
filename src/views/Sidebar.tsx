@@ -156,13 +156,14 @@ function Section({ title, items, limit = Infinity }: { title: string; items: Con
 function Row({ c }: { c: ConversationView }) {
   const selected = useApp((s) => s.selectedId === c.id);
   const user = useApp((s) => (c.kind === "direct" ? s.users[c.user] : undefined));
+  const online = useApp((s) => (c.kind === "direct" && !user?.is_bot ? s.presence[c.user] : undefined));
   const unread = c.unread > 0;
   return (
     <li>
       <button className={`row ${selected ? "active" : ""} ${unread ? "unread" : ""}`} onClick={() => useApp.getState().select(c.id)}>
         <span className="row-icon">
           {c.kind === "direct" ? (
-            <Avatar id={c.user} name={c.name} url={user?.avatar} size={20} />
+            <Avatar id={c.user} name={c.name} url={user?.avatar} size={20} online={online} />
           ) : c.kind === "group" ? (
             <span className="group-count">{c.name.split(",").length}</span>
           ) : (

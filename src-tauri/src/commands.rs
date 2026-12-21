@@ -94,6 +94,12 @@ pub fn list_users(st: State<'_, AppState>) -> Vec<UserView> {
     st.ws.lock().unwrap().users()
 }
 
+/// Quem está ativo (online) agora: pessoa -> sim ou não.
+#[tauri::command]
+pub fn list_presence(st: State<'_, AppState>) -> std::collections::HashMap<String, bool> {
+    st.ws.lock().unwrap().presence()
+}
+
 #[tauri::command]
 pub fn list_groups(st: State<'_, AppState>) -> Vec<Group> {
     st.ws.lock().unwrap().groups()
@@ -254,6 +260,74 @@ pub async fn audio_send(st: State<'_, AppState>, id: String, thread_ts: Option<S
     api(&st)?.upload(&id, thread_ts.as_deref(), "mensagem-de-voz.wav", "Mensagem de voz", clip.wav).await?;
     st.recorder.cancel();
     Ok(())
+}
+
+/// Arquivo vindo da tela (bytes em base64, de colar ou escolher) ou do terminal (caminho no disco).
+#[derive(Deserialize)]
+pub struct Outgoing {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    data: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+/// O Slack aceita até 10 arquivos por mensagem e até 1 GB cada.
+const MAX_FILES: usize = 10;
+const MAX_BYTES: u64 = 1 << 30;
+
+fn file_name(name: &str, path: Option<&str>) -> String {
+    let from_path = path.and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
+    let n = if name.trim().is_empty() { from_path.unwrap_or_default() } else { name.to_string() };
+    // Só o nome: nada de pastas no que vai para o Slack.
+    let n = n.rsplit(['/', '\\']).next().unwrap_or("").trim().to_string();
+    if n.is_empty() { "arquivo".into() } else { n }
+}
+
+fn read_outgoing(files: Vec<Outgoing>) -> R<Vec<slack::api::Upload>> {
+    use base64::Engine;
+    if files.is_empty() {
+        return Err("Nenhum arquivo para enviar.".into());
+    }
+    if files.len() > MAX_FILES {
+        return Err(format!("O Slack aceita até {MAX_FILES} arquivos por mensagem."));
+    }
+    files
+        .into_iter()
+        .map(|f| {
+            let name = file_name(&f.name, f.path.as_deref());
+            let bytes = match (f.data, f.path) {
+                (Some(d), _) => base64::engine::general_purpose::STANDARD.decode(d.trim()).map_err(|_| format!("Não deu para ler \"{name}\"."))?,
+                (None, Some(p)) => {
+                    let meta = std::fs::metadata(&p).map_err(|e| format!("Não deu para abrir {p}: {e}"))?;
+                    if !meta.is_file() {
+                        return Err(format!("{p} não é um arquivo."));
+                    }
+                    if meta.len() > MAX_BYTES {
+                        return Err(format!("\"{name}\" passa de 1 GB, o limite do Slack."));
+                    }
+                    std::fs::read(&p).map_err(|e| format!("Não deu para ler {p}: {e}"))?
+                }
+                (None, None) => return Err(format!("\"{name}\" veio sem conteúdo.")),
+            };
+            if bytes.is_empty() {
+                return Err(format!("\"{name}\" está vazio."));
+            }
+            if bytes.len() as u64 > MAX_BYTES {
+                return Err(format!("\"{name}\" passa de 1 GB, o limite do Slack."));
+            }
+            Ok(slack::api::Upload { title: name.clone(), name, bytes })
+        })
+        .collect()
+}
+
+/// Envia imagens e outros arquivos numa mensagem, com o texto junto se houver.
+#[tauri::command]
+pub async fn send_files(st: State<'_, AppState>, id: String, text: String, files: Vec<Outgoing>, thread_ts: Option<String>) -> R<()> {
+    let uploads = read_outgoing(files)?;
+    st.pilot.human_spoke(&id);
+    Ok(api(&st)?.upload_files(&id, thread_ts.as_deref(), &text, uploads).await?)
 }
 
 #[tauri::command]
@@ -420,4 +494,43 @@ pub async fn claude_login_code(app: AppHandle, code: String) -> R<()> {
     let st = app.state::<AppState>();
     let mut slot = st.claude_login.lock().await;
     slot.as_mut().ok_or("Clique em \"Conectar ao Claude\" de novo.")?.send_code(&code).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn out(name: &str, data: Option<&str>, path: Option<&str>) -> Outgoing {
+        Outgoing { name: name.into(), data: data.map(Into::into), path: path.map(Into::into) }
+    }
+
+    #[test]
+    fn arquivos_da_tela_e_do_disco() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("foto.png");
+        std::fs::write(&p, b"PNG").unwrap();
+        let p = p.to_string_lossy().to_string();
+        let u = read_outgoing(vec![out("colada.png", Some("aGVsbG8="), None), out("", None, Some(&p))]).unwrap();
+        assert_eq!((u[0].name.as_str(), u[0].bytes.as_slice()), ("colada.png", b"hello".as_slice()));
+        assert_eq!((u[1].name.as_str(), u[1].bytes.as_slice()), ("foto.png", b"PNG".as_slice()));
+    }
+
+    #[test]
+    fn recusa_o_que_nao_da_para_enviar() {
+        assert!(read_outgoing(vec![]).is_err());
+        assert!(read_outgoing((0..11).map(|_| out("a", Some("YQ=="), None)).collect()).is_err());
+        assert!(read_outgoing(vec![out("a", Some("não é base64"), None)]).is_err());
+        assert!(read_outgoing(vec![out("a", Some(""), None)]).is_err());
+        assert!(read_outgoing(vec![out("a", None, None)]).is_err());
+        assert!(read_outgoing(vec![out("", None, Some("/nao/existe/mesmo.png"))]).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        assert!(read_outgoing(vec![out("", None, Some(&dir.path().to_string_lossy()))]).is_err(), "pasta não é arquivo");
+    }
+
+    #[test]
+    fn nome_sem_pastas() {
+        assert_eq!(file_name("../../etc/passwd", None), "passwd");
+        assert_eq!(file_name("", Some("/home/ana/Imagens/tela.png")), "tela.png");
+        assert_eq!(file_name("  ", None), "arquivo");
+    }
 }

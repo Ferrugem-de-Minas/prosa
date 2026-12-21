@@ -87,6 +87,9 @@ export default function App() {
       listen<{ channel: string; ts: string; user: string; name: string; added: boolean }>("slack-reaction", (e) =>
         s().onReaction(e.payload.channel, e.payload.ts, e.payload.user, e.payload.name, e.payload.added),
       ),
+      listen<{ users: string[]; active: boolean }>("slack-presence", (e) =>
+        useApp.setState((st) => ({ presence: { ...st.presence, ...Object.fromEntries(e.payload.users.map((u) => [u, e.payload.active])) } })),
+      ),
       listen<{ channel: string; user: string }>("slack-typing", (e) => {
         const { channel, user } = e.payload;
         useApp.setState((st) => ({ typing: { ...st.typing, [channel]: { user, until: Date.now() + 5000 } } }));

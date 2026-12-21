@@ -44,13 +44,14 @@ beforeEach(() => {
     users: { U1: user("U1", "Ana Souza"), U2: user("U2", "Bruno Lima") },
     conversations: [conversation("C1", "geral"), conversation("C2", "vendas")],
     sections: [],
+    presence: {},
   });
 });
 
 it("toda ferramenta descrita existe, e toda ação da api tem ferramenta", () => {
   expect(Object.keys(handlers).sort()).toEqual(tools.map((t) => t.name).sort());
   // Passam pela store, ou só servem para desenhar a tela.
-  const elsewhere = ["users", "groups", "open", "emoji", "fileImage", "fileAudio", "sections", "setStar", "close"];
+  const elsewhere = ["users", "groups", "presence", "open", "emoji", "fileImage", "fileAudio", "sections", "setStar", "close"];
   expect(Object.keys(api).filter((m) => !new RegExp(`api\\.${m}\\b`).test(source) && !elsewhere.includes(m))).toEqual([]);
 });
 
@@ -62,6 +63,25 @@ it("enviar mostra o texto exato, marca a pessoa certa e depende da confirmação
   expect(call.asked[0]).toContain("oi @Bruno Lima, tudo bem?");
   expect(call.asked[0]).toContain("Menciona: Bruno Lima");
   expect(called("send_message")[0]).toMatchObject({ id: "C1", text: "oi <@U2>, tudo bem?" });
+});
+
+it("enviar arquivos mostra cada caminho, marca a pessoa e depende da confirmação", async () => {
+  await expect(go("send_files", { conversation: "geral", paths: ["/home/ana/foto.png"] }, testCall(() => null))).rejects.toThrow(DECLINED);
+  expect(called("send_files")).toEqual([]);
+  await expect(go("send_files", { conversation: "geral", paths: ["foto.png"] })).rejects.toThrow("absolute");
+  await expect(go("send_files", { conversation: "geral", paths: [] })).rejects.toThrow("at least 1");
+  const call = testCall();
+  await go("send_files", { conversation: "geral", paths: ["/home/ana/foto.png", "/home/ana/nota.pdf"], text: "veja @Bruno Lima", thread: "1700000000.0001" }, call);
+  expect(call.asked[0]).toContain("2 arquivos");
+  expect(call.asked[0]).toContain("/home/ana/nota.pdf");
+  expect(called("send_files")[0]).toEqual({ id: "C1", text: "veja <@U2>", files: [{ path: "/home/ana/foto.png" }, { path: "/home/ana/nota.pdf" }], threadTs: "1700000000.0001" });
+});
+
+it("mostra quem está online nas pessoas e nas diretas", async () => {
+  useApp.setState({ presence: { U2: true, U1: false }, conversations: [conversation("D2", "Bruno Lima", { kind: "direct", user: "U2" })] });
+  expect(await go("list_people", { search: "bruno" })).toContain("U2 Bruno Lima (@bruno, online)");
+  expect(await go("list_people", { search: "ana" })).toContain("(@ana, away)");
+  expect(await go("list_conversations", {})).toContain("D2 Bruno Lima (direct, online)");
 });
 
 it("avisa quando a mensagem chama todo mundo", async () => {
