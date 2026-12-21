@@ -380,7 +380,7 @@ mod tests {
         let mut w = ws();
         w.set_counts(vec![
             Count { id: "C1".into(), latest: "9.0".into(), has_unreads: true, ..Default::default() },
-            Count { id: "D1".into(), latest: "8.0".into(), has_unreads: true, mention_count: 4 },
+            Count { id: "D1".into(), latest: "8.0".into(), has_unreads: true, mention_count: 4, ..Default::default() },
         ]);
         let c = w.view_of("C1", &|_| false).unwrap();
         assert_eq!((c.unread, c.mentions, c.last_ts.as_str()), (1, 0, "9.0"));

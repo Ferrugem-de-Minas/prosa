@@ -155,6 +155,31 @@ export const handlers: Record<string, Handler> = {
     return `marked "${c.name}" as read`;
   },
 
+  view_activity: async (a) => {
+    online();
+    const all = await api.inbox();
+    const list = all.filter((i) => (!a.kind || i.kind === a.kind) && (!a.unread || !i.read)).slice(0, a.limit ?? 50);
+    const place = (id: string) => {
+      const c = st().conversations.find((x) => x.id === id);
+      return c ? `${c.kind === "channel" ? "#" : ""}${c.name}` : id;
+    };
+    const line = (i: (typeof all)[number]) =>
+      `${i.id} ${i.read ? "read" : "UNREAD"} ${when(String(i.at))} ${i.kind} in ${place(i.channel)} (${i.channel}) by ${i.user ? userName(i.user) : i.username || "app"}${i.reaction ? ` :${i.reaction}:` : ""}: ${readable(i.text)}${i.thread_ts ? ` [in the thread ${i.thread_ts}]` : ""} [message ${i.ts}]`;
+    return list.map(line).join("\n") || (a.unread ? "Nothing unread in the activity." : "The activity is empty.");
+  },
+
+  mark_activity_read: async (a, call) => {
+    online();
+    const ids: string[] = a.items ?? [];
+    if (!a.all && !ids.length) throw new Error('give "items" or "all"');
+    const known = new Set((await api.inbox()).map((i) => i.id));
+    const missing = ids.filter((id) => !known.has(id));
+    if (!a.all && missing.length) throw new Error(`not in the activity: ${missing.join(", ")}. Use view_activity`);
+    await st().readInbox(a.all ? [] : ids);
+    call.done(a.all ? "Atividade toda marcada como lida" : `${ids.length} ${ids.length === 1 ? "item marcado" : "itens marcados"} como lido${ids.length === 1 ? "" : "s"}`);
+    return a.all ? "marked all the activity as read" : `marked ${ids.length} item(s) as read`;
+  },
+
   send_message: async (a, call) => {
     const c = await conversationOf(a.conversation, true);
     const text = encode(a.text.trim());
@@ -215,7 +240,10 @@ export const handlers: Record<string, Handler> = {
 
   open_conversation: async (a) => {
     const c = await conversationOf(a.conversation, true);
-    if (a.message) await st().jump(c.id, a.message, a.thread ?? "");
+    if (a.message) {
+      useApp.setState({ view: "chats" });
+      await st().jump(c.id, a.message, a.thread ?? "");
+    }
     else {
       await st().select(c.id);
       if (a.thread) await st().openThread(a.thread);

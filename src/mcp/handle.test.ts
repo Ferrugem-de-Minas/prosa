@@ -3,7 +3,7 @@ import source from "./handle.ts?raw";
 import tools from "./tools.json";
 
 // Um Slack de mentira, com o que os comandos do Rust fariam.
-const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[] }));
+const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[], inbox: [] as any[] }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, a: any) => {
@@ -18,6 +18,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "save_settings": return void (db.settings = { ...a.settings, launch_at_login: a.launchAtLogin, has_claude_key: false });
       case "set_paused": return void (db.settings.ai.paused = a.paused);
       case "list_sections": return [];
+      case "list_inbox": return structuredClone(db.inbox);
+      case "read_inbox": return void db.inbox.forEach((i) => (!a.ids.length || a.ids.includes(i.id)) && (i.read = true));
     }
   },
 }));
@@ -37,6 +39,7 @@ beforeEach(() => {
   db.calls = [];
   db.rule = { enabled: false, instructions: "" };
   db.history = [];
+  db.inbox = [];
   db.settings = { close_to_tray: true, start_minimized: false, notifications: true, launch_at_login: false, has_claude_key: false, ai: { engine: "subscription", model: "m", paused: false, persona: "", signature_on: true, signature: "s", delay_secs: 20, max_per_hour: 20, max_in_a_row: 4, channels_only_mentions: true } };
   history.set([]);
   useApp.setState({
@@ -51,7 +54,7 @@ beforeEach(() => {
 it("toda ferramenta descrita existe, e toda ação da api tem ferramenta", () => {
   expect(Object.keys(handlers).sort()).toEqual(tools.map((t) => t.name).sort());
   // Passam pela store, ou só servem para desenhar a tela.
-  const elsewhere = ["users", "groups", "presence", "open", "emoji", "fileImage", "fileAudio", "sections", "setStar", "close"];
+  const elsewhere = ["users", "groups", "presence", "open", "emoji", "fileImage", "fileAudio", "sections", "setStar", "close", "readInbox"];
   expect(Object.keys(api).filter((m) => !new RegExp(`api\\.${m}\\b`).test(source) && !elsewhere.includes(m))).toEqual([]);
 });
 
@@ -124,4 +127,19 @@ it("preferências mudam só o pedido, e tirar a marca da IA pergunta antes", asy
   await expect(go("edit_settings", { signature_on: false }, testCall(() => null))).rejects.toThrow(DECLINED);
   await go("undo");
   expect(db.settings).toMatchObject({ notifications: true, ai: { delay_secs: 20 } });
+});
+
+it("a atividade mostra o que é de cada um e marca como lida só o pedido", async () => {
+  const entry = (id: string, kind: string, extra = {}) => ({ id, kind, channel: "C1", ts: "1700000000.0001", thread_ts: "", user: "U2", username: "", text: "oi <@U1>", reaction: "", at: 1700000000, read: false, ...extra });
+  db.inbox = [entry("mention:C1:1", "mention"), entry("reaction:C1:1:U2:eyes", "reaction", { reaction: "eyes", read: true })];
+  const out = await go("view_activity", {});
+  expect(out).toContain("mention:C1:1 UNREAD");
+  expect(out).toContain("mention in #geral (C1) by Bruno Lima: oi @Ana Souza");
+  expect(out).toContain(":eyes:");
+  expect(await go("view_activity", { unread: true })).not.toContain("reaction:");
+  await expect(go("mark_activity_read", {})).rejects.toThrow('"items" or "all"');
+  await expect(go("mark_activity_read", { items: ["nada"] })).rejects.toThrow("not in the activity");
+  await go("mark_activity_read", { items: ["mention:C1:1"] });
+  expect(called("read_inbox")).toEqual([{ ids: ["mention:C1:1"] }]);
+  expect(await go("view_activity", { unread: true })).toBe("Nothing unread in the activity.");
 });

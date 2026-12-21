@@ -12,6 +12,8 @@ export function Sidebar() {
   const conversations = useApp((s) => s.conversations);
   const sections = useApp((s) => s.sections);
   const unseen = useApp((s) => s.unseenActivity);
+  const view = useApp((s) => s.view);
+  const inboxUnread = useApp((s) => s.inbox.filter((i) => !i.read).length);
   const panel = useApp((s) => s.panel);
   const settings = useApp((s) => s.settings);
   const paused = settings?.ai.paused ?? false;
@@ -69,6 +71,10 @@ export function Sidebar() {
         <Icon name="search" size={14} />
         <span>Buscar pessoas, canais…</span>
         <kbd>Ctrl K</kbd>
+      </button>
+      <button className={`side-nav ${view === "inbox" ? "active" : ""}`} onClick={() => useApp.setState({ view: view === "inbox" ? "chats" : "inbox" })} aria-pressed={view === "inbox"}>
+        <Icon name="bell" size={15} /> Atividade
+        {inboxUnread > 0 && <span className="badge">{inboxUnread > 99 ? "99+" : inboxUnread}</span>}
       </button>
       <div className="side-filter" role="group" aria-label="Filtrar conversas">
         <button aria-pressed={!onlyUnread} onClick={() => setOnlyUnread(false)}>
@@ -154,7 +160,7 @@ function Section({ title, items, limit = Infinity }: { title: string; items: Con
 }
 
 function Row({ c }: { c: ConversationView }) {
-  const selected = useApp((s) => s.selectedId === c.id);
+  const selected = useApp((s) => s.view === "chats" && s.selectedId === c.id);
   const user = useApp((s) => (c.kind === "direct" ? s.users[c.user] : undefined));
   const online = useApp((s) => (c.kind === "direct" && !user?.is_bot ? s.presence[c.user] : undefined));
   const unread = c.unread > 0;

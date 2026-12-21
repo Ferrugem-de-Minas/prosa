@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errorText } from "../api/commands";
-import type { Activity, ClaudeStatus, ConversationView, Group, Message, Overview, Section, SettingsView, UserView } from "../api/types";
+import type { Activity, ClaudeStatus, ConversationView, Group, InboxItem, Message, Overview, Section, SettingsView, UserView } from "../api/types";
 
 interface ThreadState {
   ts: string;
@@ -28,6 +28,10 @@ interface AppStore {
   typing: Record<string, { user: string; until: number }>;
   activity: Activity[];
   unseenActivity: number;
+  /** A atividade do Slack: menções, diretas, respostas nas suas threads e reações. */
+  inbox: InboxItem[];
+  /** O que aparece na área principal: a conversa escolhida ou a tela de atividade. */
+  view: "chats" | "inbox";
   settings: SettingsView | null;
   panel: "activity" | null;
   settingsOpen: boolean;
@@ -58,6 +62,9 @@ interface AppStore {
   onDeleted: (channel: string, ts: string) => void;
   onReaction: (channel: string, ts: string, user: string, name: string, added: boolean) => void;
   onActivity: (a: Activity) => void;
+  loadInbox: () => Promise<void>;
+  /** Marca itens da atividade como lidos; sem ids, todos. */
+  readInbox: (ids?: string[]) => Promise<void>;
   refreshSettings: () => Promise<void>;
   notify: (text: string, tone?: "info" | "error") => void;
 }
@@ -107,6 +114,8 @@ export const useApp = create<AppStore>((set, get) => ({
   typing: {},
   activity: [],
   unseenActivity: 0,
+  inbox: [],
+  view: "chats",
   settings: null,
   panel: null,
   settingsOpen: false,
@@ -120,8 +129,9 @@ export const useApp = create<AppStore>((set, get) => ({
   refreshOverview: async () => set({ overview: await api.overview() }),
 
   loadWorkspace: async () => {
-    const [conversations, users, groups, activity, presence] = await Promise.all([api.conversations(), api.users(), api.groups(), api.activity(), api.presence()]);
+    const [conversations, users, groups, activity, presence, inbox] = await Promise.all([api.conversations(), api.users(), api.groups(), api.activity(), api.presence(), api.inbox()]);
     set((s) => ({
+      inbox,
       conversations,
       users: Object.fromEntries(users.map((u) => [u.id, u])),
       groups: Object.fromEntries(groups.map((g) => [g.id, g])),
@@ -133,7 +143,7 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   select: async (id) => {
-    set({ selectedId: id, messages: [], loading: true, hasMore: false, loadingOlder: false, thread: null, past: null });
+    set({ view: "chats", selectedId: id, messages: [], loading: true, hasMore: false, loadingOlder: false, thread: null, past: null });
     try {
       const page = await api.open(id);
       if (get().selectedId === id && !get().past) set({ messages: page.messages, hasMore: page.has_more, loading: false });
@@ -272,6 +282,24 @@ export const useApp = create<AppStore>((set, get) => ({
     ),
   onActivity: (a) =>
     set((s) => ({ activity: [a, ...s.activity].slice(0, 300), unseenActivity: s.panel === "activity" ? 0 : s.unseenActivity + 1 })),
+
+  loadInbox: async () => {
+    try {
+      set({ inbox: await api.inbox() });
+    } catch {
+      // Sem conexão ainda: a lista chega com o próximo aviso do Rust.
+    }
+  },
+  readInbox: async (ids = []) => {
+    const all = !ids.length;
+    set((s) => ({ inbox: s.inbox.map((i) => (all || ids.includes(i.id) ? { ...i, read: true } : i)) }));
+    try {
+      await api.readInbox(ids);
+    } catch (e) {
+      get().notify(errorText(e), "error");
+      get().loadInbox();
+    }
+  },
 
   refreshSettings: async () => set({ settings: await api.settings() }),
 
