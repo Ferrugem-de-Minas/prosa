@@ -1,7 +1,7 @@
 //! Tempo real: o WebSocket do Slack, com ping, reconexão e tradução dos eventos.
 
 use super::api::{ApiError, SlackApi, USER_AGENT};
-use super::types::Message;
+use super::types::{Message, Room};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::time::Duration;
@@ -27,6 +27,12 @@ pub enum RtmEvent {
     ConversationsChanged,
     /// Favoritos ou seções da barra lateral mudaram em outro lugar.
     SectionsChanged,
+    /// Uma huddle começou, mudou de gente ou acabou.
+    Huddle(Room),
+    /// Alguém chamou você para uma huddle.
+    HuddleInvite { room: Room, from: String },
+    /// Quem chamou desistiu. Os dois podem vir vazios: o formato não é documentado.
+    HuddleCancel { channel: String, room: String },
     /// Tipo que não tratamos; útil para o diagnóstico da automanutenção.
     Unknown(String),
 }
@@ -63,6 +69,39 @@ pub fn parse(text: &str) -> Option<RtmEvent> {
         },
         "channel_joined" | "channel_left" | "group_joined" | "group_left" | "im_created" | "im_open" | "mpim_open"
         | "mpim_joined" | "channel_archive" | "channel_rename" | "group_rename" => RtmEvent::ConversationsChanged,
+        "sh_room_join" | "sh_room_leave" | "sh_room_update" | "sh_room_created" | "ended_huddle_update" => {
+            RtmEvent::Huddle(room_of(&v)?)
+        }
+        "huddle_invite" => {
+            let room = room_of(&v)?;
+            let from = ["inviter", "inviter_id", "user", "from"]
+                .iter()
+                .find_map(|k| v.get(*k).and_then(Value::as_str).filter(|x| !x.is_empty()))
+                .map(String::from)
+                .unwrap_or_else(|| room.created_by.clone());
+            RtmEvent::HuddleInvite { room, from }
+        }
+        "huddle_invite_cancel" => {
+            let room = v.get("room").or_else(|| v.get("huddle"));
+            let field = |keys: &[&str]| {
+                keys.iter()
+                    .find_map(|k| v.get(*k).or_else(|| room.and_then(|r| r.get(*k))).and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let channel = match field(&["channel", "channel_id"]) {
+                c if c.is_empty() => room
+                    .and_then(|r| r.get("channels")?.as_array()?.first()?.as_str().map(String::from))
+                    .unwrap_or_default(),
+                c => c,
+            };
+            let id = match field(&["room_id", "huddle_id"]) {
+                r if r.is_empty() => room.and_then(|r| r.get("id")?.as_str().map(String::from)).unwrap_or_default(),
+                r => r,
+            };
+            RtmEvent::HuddleCancel { channel, room: id }
+        }
+        "huddle_invite_declined" | "huddle_invite_accepted" => return None,
         "star_added" | "star_removed" => RtmEvent::SectionsChanged,
         k if k.starts_with("channel_section") => RtmEvent::SectionsChanged,
         "presence_change" => {
@@ -99,6 +138,18 @@ fn presence_frames(id: &mut u64, ids: &[String]) -> Vec<String> {
     *id += 1;
     out.push(serde_json::json!({ "id": *id, "type": "presence_query", "ids": ids }).to_string());
     out
+}
+
+/// A huddle de um evento. O formato não é documentado: procura em `room` ou `huddle`, e a
+/// conversa também no próprio evento. `None` se não der para saber de qual conversa é.
+fn room_of(v: &Value) -> Option<Room> {
+    let raw = v.get("room").or_else(|| v.get("huddle")).filter(|r| r.is_object())?;
+    let mut room: Room = serde_json::from_value(raw.clone()).ok()?;
+    if room.channels.is_empty() {
+        let own = ["channel", "channel_id"].iter().find_map(|k| v.get(*k).and_then(Value::as_str));
+        room.channels.extend(own.filter(|c| !c.is_empty()).map(String::from));
+    }
+    (!room.channels.is_empty()).then_some(room)
 }
 
 /// Mantém a conexão de pé até `stop` virar true. Reconecta sozinho com espera crescente.
@@ -255,5 +306,23 @@ mod tests {
         let f = presence_frames(&mut 0, &["U2".into()]);
         assert!(f[0].contains(r#""type":"presence_sub""#) && f[0].contains(r#""ids":["U2"]"#), "{f:?}");
         assert!(f[1].contains(r#""type":"presence_query""#), "{f:?}");
+    }
+
+    #[test]
+    fn traduz_huddles() {
+        let j = parse(r#"{"type":"sh_room_join","user":"U2","room":{"id":"R1","participants":["U2"],"channels":["D1"]}}"#);
+        match j {
+            Some(RtmEvent::Huddle(r)) => assert_eq!((r.id.as_str(), r.channels[0].as_str(), r.active()), ("R1", "D1", true)),
+            other => panic!("{other:?}"),
+        }
+        let l = parse(r#"{"type":"sh_room_leave","channel_id":"C1","huddle":{"id":"R2","participants":[]}}"#);
+        assert!(matches!(l, Some(RtmEvent::Huddle(r)) if r.channels == ["C1"] && !r.active()));
+        // Sem saber a conversa, não tem o que mostrar.
+        assert_eq!(parse(r#"{"type":"sh_room_update","room":{"id":"R3"}}"#), None);
+        let i = parse(r#"{"type":"huddle_invite","inviter":"U9","room":{"id":"R4","participants":["U9"],"channels":["D2"]}}"#);
+        assert!(matches!(i, Some(RtmEvent::HuddleInvite { from, .. }) if from == "U9"));
+        assert_eq!(parse(r#"{"type":"huddle_invite_cancel"}"#), Some(RtmEvent::HuddleCancel { channel: "".into(), room: "".into() }));
+        let c = parse(r#"{"type":"huddle_invite_cancel","room":{"id":"R4","channels":["D2"]}}"#);
+        assert_eq!(c, Some(RtmEvent::HuddleCancel { channel: "D2".into(), room: "R4".into() }));
     }
 }

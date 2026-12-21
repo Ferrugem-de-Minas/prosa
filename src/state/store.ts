@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errorText } from "../api/commands";
-import type { Activity, ClaudeStatus, ConversationView, Group, InboxItem, Message, Overview, Section, SettingsView, UserView } from "../api/types";
+import type { Activity, ClaudeStatus, ConversationView, Group, InboxItem, Message, Overview, Ring, Section, SettingsView, UserView } from "../api/types";
 
 interface ThreadState {
   ts: string;
@@ -43,6 +43,8 @@ interface AppStore {
   past: string | null;
   /** Só uma gravação por vez: onde ela está acontecendo. */
   recording: string | null;
+  /** Alguém chamando você para uma huddle agora. */
+  ringing: Ring | null;
   toast: { text: string; tone: "info" | "error" } | null;
 
   refreshOverview: () => Promise<void>;
@@ -124,6 +126,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sections: [],
   past: null,
   recording: null,
+  ringing: null,
   toast: null,
 
   refreshOverview: async () => set({ overview: await api.overview() }),

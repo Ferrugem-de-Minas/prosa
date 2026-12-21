@@ -9,6 +9,7 @@ import { Icon } from "../components/Icon";
 import { dayLabel, sameDay, time } from "../lib/format";
 import { parse, render, type Names } from "../lib/mrkdwn";
 import { useApp } from "../state/store";
+import { HuddleCard } from "./Huddle";
 
 const SYSTEM = new Set(["channel_join", "channel_leave", "channel_topic", "channel_purpose", "channel_name", "group_join", "group_leave"]);
 const QUICK = ["+1", "white_check_mark", "eyes"];
@@ -169,10 +170,13 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
                           <span className="msg-time">{time(m.ts)}</span>
                         </header>
                       )}
-                      <div className="msg-text">
-                        {render(parse(text), names)}
-                        {m.edited && <span className="edited"> (editado)</span>}
-                      </div>
+                      {(text.trim() || !m.room) && (
+                        <div className="msg-text">
+                          {render(parse(text), names)}
+                          {m.edited && <span className="edited"> (editado)</span>}
+                        </div>
+                      )}
+                      {m.room && <HuddleCard room={m.room} channel={channel} />}
                       {m.attachments.map((a, k) => (
                         <Card key={k} a={a} names={names} />
                       ))}

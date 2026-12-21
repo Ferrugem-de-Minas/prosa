@@ -47,6 +47,7 @@ export const api = {
   sections: () => invoke<Section[]>("list_sections"),
   setStar: (id: string, on: boolean) => invoke<void>("set_star", { id, on }),
   openDirect: (user: string) => invoke<ConversationView>("open_direct", { user }),
+  joinHuddle: (id: string) => invoke<void>("join_huddle", { id }),
   search: (query: string, scope: string | null, page: number) => invoke<HitPage>("search_messages", { query, scope, page }),
   audioStart: () => invoke<void>("audio_start"),
   audioStop: () => invoke<Recording>("audio_stop"),

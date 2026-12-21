@@ -34,6 +34,36 @@ export interface ConversationView {
   mentions: number;
   last_ts: string;
   auto: boolean;
+  /** Huddle em andamento na conversa. */
+  huddle: HuddleView | null;
+}
+
+/** Alguém chamando você para uma huddle. */
+export interface Ring {
+  channel: string;
+  room: string;
+  from: string;
+  /** Nome da conversa, quando não é direta. */
+  conversation: string;
+}
+
+export interface HuddleView {
+  participants: string[];
+  /** Segundos desde 1970. */
+  started: number;
+  link: string;
+}
+
+/** Uma huddle (chamada de áudio e vídeo do Slack), como vem nas mensagens de huddle. */
+export interface Room {
+  id: string;
+  created_by: string;
+  date_start: number;
+  date_end: number;
+  participants: string[];
+  channels: string[];
+  has_ended: boolean;
+  huddle_link: string;
 }
 
 export interface UserView {
@@ -88,6 +118,7 @@ export interface Message {
   files: SlackFile[];
   reactions: Reaction[];
   attachments: Attachment[];
+  room?: Room | null;
   block_text: string;
 }
 
@@ -199,6 +230,10 @@ export interface Settings {
   close_to_tray: boolean;
   start_minimized: boolean;
   notifications: boolean;
+  /** Toca enquanto alguém chama você para uma huddle. */
+  ring: boolean;
+  /** Traz a janela para a frente quando alguém chama você. */
+  raise_on_call: boolean;
   ai: AiSettings;
 }
 

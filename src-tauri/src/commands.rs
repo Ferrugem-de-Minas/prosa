@@ -208,6 +208,16 @@ pub async fn open_direct(st: State<'_, AppState>, user: String) -> R<Conversatio
     ws.view_of(&id, &|id| st.rules.get(id).is_some_and(|r| r.enabled)).ok_or_else(|| "Conversa não encontrada.".into())
 }
 
+/// Abre a huddle em andamento da conversa no Slack (navegador ou app oficial).
+/// O Prosa não faz chamadas: o áudio e o vídeo ficam com o Slack.
+#[tauri::command]
+pub fn join_huddle(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let link = st.ws.lock().unwrap().huddle(&id).map(|h| h.link).ok_or("Não há huddle em andamento nesta conversa.")?;
+    app.opener().open_url(&link, None::<&str>).map_err(|e| format!("Não consegui abrir o navegador: {e}"))?;
+    Ok(())
+}
+
 /// Busca mensagens em tudo ou, com `scope`, numa conversa só.
 #[tauri::command]
 pub async fn search_messages(st: State<'_, AppState>, query: String, scope: Option<String>, page: u32) -> R<HitPage> {

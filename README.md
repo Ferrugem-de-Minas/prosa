@@ -22,6 +22,9 @@ Você entra com a sua conta, conversa normalmente e, em cada conversa, pode liga
   - mensagens de voz: grave, ouça antes e envie; as recebidas tocam na conversa.
   - envie imagens e outros arquivos (até 10 por mensagem, com texto junto): pelo clipe,
     colando um print com `Ctrl+V` ou arrastando para a conversa ou para a thread.
+  - huddles: a conversa e a barra lateral mostram quem está numa huddle, e **Entrar** abre a chamada no Slack
+    (o áudio e o vídeo ficam com o Slack, não com o Prosa). Quando chamam você, aparece um aviso com **Entrar** e
+    **Ignorar**, com toque; em Preferências dá para desligar o toque ou trazer a janela para a frente nas chamadas.
 - **Busca:** `Ctrl+K` acha pessoas (nome, usuário, e-mail ou cargo), canais e mensagens;
   `Ctrl+F` busca só na conversa aberta. Clicar no resultado leva até a mensagem.
 - **Não lidas e menções** na lista (com filtro), notificações do sistema para diretas, menções e respostas nas suas threads.
@@ -96,7 +99,7 @@ só pedir: "veja o que o time combinou hoje sobre o deploy e escreva uma respost
 - Com o app fechado, as ferramentas avisam que é preciso abrir.
 - Cobre o app inteiro: conversas, atividade, busca, mensagens, reações, arquivos, áudios, respostas automáticas, atividade da IA
   e preferências.
-- **Espera a sua confirmação na janela do Prosa:** enviar mensagens, arquivos e áudios, reagir, ligar respostas
+- **Espera a sua confirmação na janela do Prosa:** enviar mensagens, arquivos e áudios, reagir, entrar numa huddle, ligar respostas
   automáticas e sair da conta. Ela mostra o texto final e a conversa.
 - **Ler não marca como lida.** Só abrir a conversa ou pedir para marcar faz isso.
 - **Tokens e chaves são digitados na janela do app**, nunca na conversa.

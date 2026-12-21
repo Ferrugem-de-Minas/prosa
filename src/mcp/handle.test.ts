@@ -3,7 +3,7 @@ import source from "./handle.ts?raw";
 import tools from "./tools.json";
 
 // Um Slack de mentira, com o que os comandos do Rust fariam.
-const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[], inbox: [] as any[] }));
+const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[], inbox: [] as any[], conversations: [] as any[] }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, a: any) => {
@@ -20,6 +20,9 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "list_sections": return [];
       case "list_inbox": return structuredClone(db.inbox);
       case "read_inbox": return void db.inbox.forEach((i) => (!a.ids.length || a.ids.includes(i.id)) && (i.read = true));
+      case "list_conversations": return db.conversations;
+      case "overview": return { connection: { state: "online", message: "" }, session: null, accounts: [], claude_ready: true, version: "1" };
+      case "claude_status": return { logged_in: true };
     }
   },
 }));
@@ -32,7 +35,7 @@ const go = (name: string, args: any = {}, call = testCall()) => run(handlers, na
 const called = (cmd: string) => db.calls.filter(([c]) => c === cmd).map(([, a]) => a);
 
 const user = (id: string, name: string) => ({ id, name, title: "", avatar: "", is_bot: false, deleted: false, real_name: name, handle: name.split(" ")[0].toLowerCase(), email: `${id}@example.com` });
-const conversation = (id: string, name: string, extra = {}) => ({ id, name, kind: "channel" as const, is_private: false, topic: "", user: "", unread: 0, mentions: 0, last_ts: "1.0", auto: false, ...extra });
+const conversation = (id: string, name: string, extra = {}) => ({ id, name, kind: "channel" as const, is_private: false, topic: "", user: "", unread: 0, mentions: 0, last_ts: "1.0", auto: false, huddle: null, ...extra });
 const message = (text: string, extra = {}) => ({ ts: "1700000000.0001", user: "U2", bot_id: "", username: "", text, subtype: "", thread_ts: "", reply_count: 0, edited: null, files: [], reactions: [], attachments: [], block_text: "", ...extra });
 
 beforeEach(() => {
@@ -142,4 +145,27 @@ it("a atividade mostra o que é de cada um e marca como lida só o pedido", asyn
   await go("mark_activity_read", { items: ["mention:C1:1"] });
   expect(called("read_inbox")).toEqual([{ ids: ["mention:C1:1"] }]);
   expect(await go("view_activity", { unread: true })).toBe("Nothing unread in the activity.");
+});
+
+it("entrar na huddle mostra quem está, pede confirmação e só existe com huddle em andamento", async () => {
+  db.conversations = [conversation("C1", "geral", { huddle: { participants: ["U2"], started: 1, link: "https://app.slack.com/huddle/T/C1" } }), conversation("C2", "vendas")];
+  useApp.setState({ conversations: db.conversations });
+  expect(await go("list_conversations")).toContain("huddle in progress with Bruno Lima");
+  await expect(go("join_huddle", { conversation: "vendas" })).rejects.toThrow("no huddle");
+  await expect(go("join_huddle", { conversation: "geral" }, testCall(() => null))).rejects.toThrow(DECLINED);
+  expect(called("join_huddle")).toEqual([]);
+  const call = testCall();
+  await go("join_huddle", { conversation: "geral" }, call);
+  expect(call.asked[0]).toContain("Quem está: Bruno Lima");
+  expect(called("join_huddle")).toEqual([{ id: "C1" }]);
+});
+
+it("quem está chamando aparece no status, e ignorar só esconde o aviso", async () => {
+  useApp.setState({ ringing: { channel: "D7", room: "R1", from: "U2", conversation: "" } });
+  expect(await go("view_status")).toContain("Bruno Lima is calling you");
+  await go("ignore_call");
+  expect(useApp.getState().ringing).toBeNull();
+  expect(await go("ignore_call")).toBe("no one is calling");
+  await go("edit_settings", { ring: false, raise_on_call: true });
+  expect(db.settings).toMatchObject({ ring: false, raise_on_call: true, notifications: true });
 });

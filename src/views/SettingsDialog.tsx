@@ -144,6 +144,8 @@ function Dialog({ initial }: { initial: SettingsView }) {
             <Toggle checked={s.start_minimized} onChange={(v) => setS({ ...s, start_minimized: v })} label="Abrir minimizado na bandeja" />
             <Toggle checked={s.close_to_tray} onChange={(v) => setS({ ...s, close_to_tray: v })} label="Fechar para a bandeja" hint="Com a janela fechada, as respostas automáticas continuam." />
             <Toggle checked={s.notifications} onChange={(v) => setS({ ...s, notifications: v })} label="Notificações" hint="Mensagens diretas, menções e quando a IA precisa de você." />
+            <Toggle checked={s.ring} onChange={(v) => setS({ ...s, ring: v })} label="Tocar quando chamarem para uma huddle" hint="Um toque curto enquanto o aviso da chamada estiver aberto." />
+            <Toggle checked={s.raise_on_call} onChange={(v) => setS({ ...s, raise_on_call: v })} label="Trazer a janela para a frente nas chamadas" hint="Abre o Prosa por cima, mesmo se estiver minimizado ou na bandeja." />
           </div>
         </div>
       )}

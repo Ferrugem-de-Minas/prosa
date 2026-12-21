@@ -110,6 +110,8 @@ pub struct Message {
     pub files: Vec<File>,
     pub reactions: Vec<Reaction>,
     pub attachments: Vec<Attachment>,
+    /// Nas mensagens de huddle ("huddle_thread"): quem está, se acabou e o link.
+    pub room: Option<Room>,
     #[serde(skip_serializing)]
     pub blocks: Vec<Value>,
     #[serde(skip_serializing)]
@@ -143,6 +145,46 @@ pub struct Attachment {
     pub color: String,
     #[serde(skip_serializing)]
     pub blocks: Vec<Value>,
+}
+
+/// Uma huddle (chamada de áudio e vídeo do Slack). Vem nas mensagens de huddle e nos eventos
+/// `sh_room_*` do tempo real, que não são documentados: tudo é opcional.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Room {
+    #[serde(deserialize_with = "loose")]
+    pub id: String,
+    #[serde(deserialize_with = "loose")]
+    pub created_by: String,
+    #[serde(deserialize_with = "loose_number")]
+    pub date_start: f64,
+    #[serde(deserialize_with = "loose_number")]
+    pub date_end: f64,
+    #[serde(deserialize_with = "loose_list")]
+    pub participants: Vec<String>,
+    /// Conversas onde a huddle está.
+    #[serde(deserialize_with = "loose_list")]
+    pub channels: Vec<String>,
+    pub has_ended: bool,
+    #[serde(deserialize_with = "loose")]
+    pub huddle_link: String,
+}
+
+impl Room {
+    /// Tem gente dentro e não acabou.
+    pub fn active(&self) -> bool {
+        !self.has_ended && self.date_end <= 0.0 && !self.participants.is_empty()
+    }
+}
+
+fn loose_number<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let v = Value::deserialize(d)?;
+    Ok(v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or_default())
+}
+
+fn loose_list<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let v = Value::deserialize(d)?;
+    Ok(v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default())
 }
 
 /// Aceita null ou outro tipo no lugar do texto: um cartão estranho não derruba o histórico.
@@ -350,5 +392,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.kind(), ConversationKind::Direct);
+
+        let h: Message = serde_json::from_str(
+            r#"{"type":"message","subtype":"huddle_thread","user":"U1","ts":"2.0","text":"",
+            "room":{"id":"R1","created_by":"U1","date_start":1712345678,"date_end":0,"participants":["U1","U2"],
+              "channels":["C1"],"has_ended":false,"huddle_link":"https://app.slack.com/huddle/T1/C1","media_server":"x"}}"#,
+        )
+        .unwrap();
+        let r = h.room.unwrap();
+        assert!(r.active());
+        assert_eq!((r.participants.len(), r.channels[0].as_str()), (2, "C1"));
+        let ended: Room = serde_json::from_str(r#"{"id":"R1","date_end":"1712349999","participants":null}"#).unwrap();
+        assert!(!ended.active());
     }
 }

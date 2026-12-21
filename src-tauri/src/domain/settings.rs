@@ -6,12 +6,23 @@ pub struct Settings {
     pub close_to_tray: bool,
     pub start_minimized: bool,
     pub notifications: bool,
+    /// Toca um som enquanto alguém chama você para uma huddle.
+    pub ring: bool,
+    /// Traz a janela para a frente quando alguém chama você para uma huddle.
+    pub raise_on_call: bool,
     pub ai: AiSettings,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { close_to_tray: true, start_minimized: false, notifications: true, ai: AiSettings::default() }
+        Settings {
+            close_to_tray: true,
+            start_minimized: false,
+            notifications: true,
+            ring: true,
+            raise_on_call: false,
+            ai: AiSettings::default(),
+        }
     }
 }
 

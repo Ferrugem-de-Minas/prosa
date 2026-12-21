@@ -2,7 +2,7 @@
 
 use crate::slack::types::*;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// O que a interface mostra na lista de conversas.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -18,6 +18,26 @@ pub struct ConversationView {
     pub mentions: u32,
     pub last_ts: String,
     pub auto: bool,
+    /// Huddle em andamento na conversa.
+    pub huddle: Option<HuddleView>,
+}
+
+/// Huddle em andamento: quem está, desde quando e o link que abre no Slack.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct HuddleView {
+    pub participants: Vec<String>,
+    pub started: f64,
+    pub link: String,
+}
+
+/// O que mudou numa huddle, para decidir se avisa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HuddleChange {
+    Nothing,
+    /// Começou agora (ou o app soube dela agora).
+    Started,
+    Changed,
+    Ended,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -49,6 +69,11 @@ pub struct Workspace {
     pub open: Option<String>,
     /// Quem está ativo (online) agora, pelo que o tempo real contou.
     active: HashMap<String, bool>,
+    /// Huddles em andamento, por conversa.
+    huddles: HashMap<String, Room>,
+    /// Huddles já avisadas, para não avisar duas vezes da mesma.
+    announced: HashSet<String>,
+    team_id: String,
 }
 
 /// O Slack limita quantas pessoas dá para acompanhar por conexão.
@@ -59,6 +84,48 @@ const KEEP: usize = 300;
 impl Workspace {
     pub fn new(me: &str) -> Self {
         Workspace { me: me.into(), ..Default::default() }
+    }
+
+    pub fn set_team(&mut self, team_id: &str) {
+        self.team_id = team_id.into();
+    }
+
+    /// Guarda o estado de uma huddle numa conversa e diz o que mudou.
+    pub fn set_huddle(&mut self, channel: &str, room: &Room) -> HuddleChange {
+        let known = self.huddles.get(channel);
+        // Uma mensagem antiga de huddle não apaga a huddle nova da mesma conversa.
+        if let Some(k) = known {
+            if !room.id.is_empty() && k.id != room.id && room.date_start > 0.0 && room.date_start < k.date_start {
+                return HuddleChange::Nothing;
+            }
+        }
+        let same = known.is_some_and(|k| k.id == room.id || room.id.is_empty() || k.id.is_empty());
+        if !room.active() {
+            return if same && self.huddles.remove(channel).is_some() { HuddleChange::Ended } else { HuddleChange::Nothing };
+        }
+        let change = match known {
+            Some(k) if same && k == room => HuddleChange::Nothing,
+            Some(_) if same => HuddleChange::Changed,
+            _ => HuddleChange::Started,
+        };
+        self.huddles.insert(channel.into(), room.clone());
+        change
+    }
+
+    pub fn huddle(&self, channel: &str) -> Option<HuddleView> {
+        let r = self.huddles.get(channel)?;
+        let link = if r.huddle_link.starts_with("https://") {
+            r.huddle_link.clone()
+        } else {
+            format!("https://app.slack.com/huddle/{}/{}", self.team_id, channel)
+        };
+        Some(HuddleView { participants: r.participants.clone(), started: r.date_start, link })
+    }
+
+    /// Avisar desta huddle? Só uma vez por huddle.
+    pub fn first_notice(&mut self, room: &Room) -> bool {
+        let key = if room.id.is_empty() { format!("{}:{}", room.channels.join(","), room.date_start) } else { room.id.clone() };
+        self.announced.insert(key)
     }
 
     pub fn set_users(&mut self, users: Vec<User>) {
@@ -211,12 +278,16 @@ impl Workspace {
             mentions,
             last_ts: self.last_ts.get(&c.id).cloned().unwrap_or_default(),
             auto: auto(&c.id),
+            huddle: self.huddle(&c.id),
         }
     }
 
     pub fn set_history(&mut self, channel: &str, list: Vec<Message>) {
         if let Some(last) = list.last() {
             self.bump(channel, &last.ts);
+        }
+        for room in list.iter().filter_map(|m| m.room.as_ref()) {
+            self.set_huddle(channel, room);
         }
         self.messages.insert(channel.into(), list);
     }
@@ -420,6 +491,33 @@ mod tests {
         assert!(!w.add("C1", m("U2", "4.0", "aberta")));
         assert!(!w.add("C1", m("U1", "5.0", "minha")));
         assert_eq!(w.view_of("C1", &|_| false).unwrap().unread, 0, "escrever marca como lido");
+    }
+
+    #[test]
+    fn huddles() {
+        let mut w = ws();
+        w.set_team("T1");
+        let room = |id: &str, start: f64, people: &[&str]| Room {
+            id: id.into(),
+            date_start: start,
+            participants: people.iter().map(|p| p.to_string()).collect(),
+            ..Default::default()
+        };
+        assert_eq!(w.set_huddle("D1", &room("R1", 10.0, &["U2"])), HuddleChange::Started);
+        assert_eq!(w.set_huddle("D1", &room("R1", 10.0, &["U2"])), HuddleChange::Nothing);
+        assert_eq!(w.set_huddle("D1", &room("R1", 10.0, &["U2", "U1"])), HuddleChange::Changed);
+        let v = w.view_of("D1", &|_| false).unwrap().huddle.unwrap();
+        assert_eq!((v.participants.len(), v.link.as_str()), (2, "https://app.slack.com/huddle/T1/D1"));
+        // A mensagem de uma huddle antiga, já encerrada, não derruba a de agora.
+        let mut old = room("R0", 5.0, &[]);
+        old.has_ended = true;
+        assert_eq!(w.set_huddle("D1", &old), HuddleChange::Nothing);
+        assert!(w.huddle("D1").is_some());
+        assert_eq!(w.set_huddle("D1", &room("R1", 10.0, &[])), HuddleChange::Ended);
+        assert!(w.view_of("D1", &|_| false).unwrap().huddle.is_none());
+        let r = room("R1", 10.0, &["U2"]);
+        assert!(w.first_notice(&r));
+        assert!(!w.first_notice(&r));
     }
 
     #[test]

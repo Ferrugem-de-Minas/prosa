@@ -9,7 +9,7 @@ pub mod rtm;
 pub mod types;
 
 use crate::domain::inbox::{self, Inbox, InboxItem, InboxKind};
-use crate::domain::workspace::Workspace;
+use crate::domain::workspace::{HuddleChange, Workspace};
 use crate::AppState;
 use api::{Credentials, SlackApi};
 use rtm::RtmEvent;
@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, watch};
-use types::{Message, Session};
+use types::{Message, Room, Session};
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Connection {
@@ -67,6 +67,7 @@ pub async fn start(app: AppHandle) -> Result<(), String> {
     let (users, conversations, counts, groups) =
         tokio::join!(api.users(), api.conversations(), api.counts(), api.groups());
     let mut ws = Workspace::new(&me.user_id);
+    ws.set_team(&me.team_id);
     ws.set_users(users.map_err(String::from)?);
     ws.set_conversations(conversations.map_err(String::from)?);
     // Sem a contagem o app funciona igual, só não mostra as não lidas antigas.
@@ -133,6 +134,22 @@ async fn pump(app: AppHandle, mut rx: mpsc::UnboundedReceiver<RtmEvent>) {
                 st.inbox.lock().unwrap().change(&channel, &message);
                 inbox_changed(&app);
                 let _ = app.emit("slack-changed", MessageEvent { channel: &channel, message: &message });
+                if let Some(room) = &message.room {
+                    on_huddle(&app, &channel, room, None);
+                }
+            }
+            RtmEvent::Huddle(room) => {
+                for channel in &room.channels {
+                    on_huddle(&app, channel, &room, None);
+                }
+            }
+            RtmEvent::HuddleInvite { room, from } => {
+                for channel in &room.channels {
+                    on_huddle(&app, channel, &room, Some(&from));
+                }
+            }
+            RtmEvent::HuddleCancel { channel, room } => {
+                let _ = app.emit("huddle-ring-stop", serde_json::json!({ "channel": channel, "room": room }));
             }
             RtmEvent::Deleted { channel, ts } => {
                 st.ws.lock().unwrap().delete(&channel, &ts);
@@ -227,6 +244,9 @@ fn on_message(app: &AppHandle, channel: &str, message: Message) {
     };
     let _ = app.emit("slack-message", MessageEvent { channel, message: &message });
     emit_view(app, channel);
+    if let Some(room) = &message.room {
+        on_huddle(app, channel, room, None);
+    }
 
     if message.user == me {
         st.pilot.human_spoke(channel);
@@ -248,6 +268,61 @@ fn on_message(app: &AppHandle, channel: &str, message: Message) {
         }
     }
     st.pilot.consider(app, channel, &message);
+}
+
+/// Alguém chamando você: a interface mostra o aviso com Entrar e Ignorar, e toca.
+#[derive(Clone, Serialize)]
+struct Ring<'a> {
+    channel: &'a str,
+    room: &'a str,
+    from: &'a str,
+    /// Nome da conversa, quando não é direta.
+    conversation: String,
+}
+
+/// Atualiza a huddle da conversa na tela e avisa quando chamam você: num convite (`inviter`)
+/// ou quando alguém começa uma huddle numa conversa direta ou em grupo.
+fn on_huddle(app: &AppHandle, channel: &str, room: &Room, inviter: Option<&str>) {
+    let st = app.state::<AppState>();
+    let me = st.ws.lock().unwrap().me.clone();
+    let (change, notice) = {
+        let mut ws = st.ws.lock().unwrap();
+        let change = ws.set_huddle(channel, room);
+        let direct = ws.conversation(channel).is_some_and(|c| c.is_im || c.is_mpim);
+        let from = [inviter.unwrap_or_default(), &room.created_by, room.participants.first().map_or("", |p| p.as_str())]
+            .into_iter()
+            .find(|x| !x.is_empty())
+            .unwrap_or_default()
+            .to_string();
+        let calls_me = inviter.is_some() || (direct && change == HuddleChange::Started);
+        let notice = (calls_me && room.active() && from != me && !room.participants.contains(&me) && ws.first_notice(room))
+            .then(|| (from.clone(), ws.user_label(&from), ws.conversation(channel).cloned().map(|c| (ws.display_name(&c), c.is_im))));
+        (change, notice)
+    };
+    if change != HuddleChange::Nothing {
+        emit_view(app, channel);
+    }
+    // Acabou, ou você já entrou (por aqui, pelo celular...): para de tocar.
+    if change == HuddleChange::Ended || room.participants.contains(&me) {
+        let _ = app.emit("huddle-ring-stop", serde_json::json!({ "channel": channel, "room": room.id }));
+    }
+    let Some((from, author, conversation)) = notice else { return };
+    let settings = st.settings.get();
+    let group = conversation.as_ref().filter(|(_, direct)| !direct).map(|(n, _)| n.clone()).unwrap_or_default();
+    let _ = app.emit("huddle-ringing", Ring { channel, room: &room.id, from: &from, conversation: group });
+    if settings.raise_on_call {
+        crate::tray::show_main(app);
+    }
+    let open = st.ws.lock().unwrap().open.as_deref() == Some(channel);
+    let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+    if (focused && open) || !settings.notifications {
+        return;
+    }
+    let title = match conversation {
+        Some((name, false)) => format!("{author} chamou você para uma huddle em {name}"),
+        _ => format!("{author} chamou você para uma huddle"),
+    };
+    let _ = app.notification().builder().title(title).body("Abra a conversa no Prosa e clique em Entrar.").show();
 }
 
 /// O título do aviso do sistema, como o Slack escreve.

@@ -421,6 +421,42 @@
     }
   },
   {
+    "name": "join_huddle",
+    "description": "Joins the huddle (Slack audio and video call) in progress in a conversation by opening it in Slack, in the browser or the official app: Prosa itself does not carry calls. list_conversations and read_messages show which conversations have a huddle. The user confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        }
+      },
+      "required": [
+        "conversation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "ignore_call",
+    "description": "Hides the alert of someone calling the user to a huddle, and stops the ring. It does not decline the call in Slack: the huddle goes on and join_huddle can still join it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "list_favorites",
     "description": "Lists the favorites and the sections of the sidebar.",
     "inputSchema": {
@@ -603,7 +639,7 @@
   },
   {
     "name": "view_status",
-    "description": "Shows the connection with Slack, the accounts, the Claude account and the version.",
+    "description": "Shows the connection with Slack, the accounts, the Claude account, the version and who is calling the user to a huddle right now.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -752,6 +788,14 @@
         },
         "notifications": {
           "type": "boolean"
+        },
+        "ring": {
+          "type": "boolean",
+          "description": "Play a ring while someone calls the user to a huddle."
+        },
+        "raise_on_call": {
+          "type": "boolean",
+          "description": "Bring the Prosa window to the front when someone calls the user to a huddle."
         },
         "engine": {
           "type": "string",

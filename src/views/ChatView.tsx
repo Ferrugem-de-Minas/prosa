@@ -5,6 +5,7 @@ import { Avatar } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { useApp } from "../state/store";
 import { Composer } from "./Composer";
+import { HuddleBanner } from "./Huddle";
 import { MessageList } from "./MessageList";
 import { ThreadPanel } from "./ThreadPanel";
 
@@ -60,6 +61,7 @@ export function ChatView({ c }: { c: ConversationView }) {
             <AutoToggle c={c} />
           </div>
         </header>
+        <HuddleBanner c={c} />
         {c.auto && <AutoBanner c={c} />}
         {loading ? (
           <div className="messages center">

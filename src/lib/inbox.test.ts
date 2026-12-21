@@ -16,7 +16,7 @@ const item = (id: string, extra: Partial<InboxItem> = {}): InboxItem => ({
   read: false,
   ...extra,
 });
-const conv = (kind: ConversationView["kind"], name: string): ConversationView => ({ id: "C1", name, kind, is_private: false, topic: "", user: "", unread: 0, mentions: 0, last_ts: "", auto: false });
+const conv = (kind: ConversationView["kind"], name: string): ConversationView => ({ id: "C1", name, kind, is_private: false, topic: "", user: "", unread: 0, mentions: 0, last_ts: "", auto: false, huddle: null });
 
 it("filtra por aba e por não lidas", () => {
   const list = [item("a"), item("b", { kind: "direct", read: true }), item("c", { kind: "reaction" })];

@@ -75,6 +75,7 @@ function messageText(m: Message): string {
     ...m.files.map((f) => `[file: ${f.title || f.name} ${f.mimetype} ${f.permalink}]`),
     m.reactions.length ? `[reactions: ${m.reactions.map((r) => `:${r.name}: ${r.count}`).join(" ")}]` : "",
     m.reply_count ? `[${m.reply_count} replies in the thread]` : "",
+    m.room ? `[huddle ${!m.room.has_ended && m.room.date_end <= 0 && m.room.participants.length ? `in progress with ${m.room.participants.map(userName).join(", ")}` : "ended"}]` : "",
   ].filter(Boolean);
   return `${m.ts} ${when(m.ts)} ${m.user ? userName(m.user) : m.username || "app"}: ${readable(m.text || m.block_text)}${m.edited ? " (edited)" : ""}${extra.map((x) => `\n  ${x}`).join("")}`;
 }
@@ -84,6 +85,16 @@ function encode(text: string): string {
   const names = new Map<string, string>();
   for (const u of people()) if (!u.deleted && text.includes(`@${u.name}`)) names.set(u.name, u.id);
   return encodeMentions(text, names);
+}
+
+/** A huddle em andamento, em uma linha. */
+const huddleText = (c: ConversationView) => (c.huddle ? `huddle in progress with ${c.huddle.participants.map(userName).join(", ") || "no one"}` : "");
+
+/** Quem está chamando você agora, se alguém está. */
+function ringingText() {
+  const r = st().ringing;
+  if (!r) return undefined;
+  return `${userName(r.from)} is calling you${r.conversation ? ` in "${r.conversation}"` : ""} (conversation ${r.channel}); join_huddle joins, ignore_call hides the alert`;
 }
 
 const THREAD = (thread?: string) => (thread ? [`Na conversa da mensagem das ${when(thread).slice(11)}`] : []);
@@ -114,7 +125,7 @@ export const handlers: Record<string, Handler> = {
     if (a.kind) list = list.filter((c) => c.kind === a.kind);
     const limit = a.limit ?? 100;
     const line = (c: ConversationView) =>
-      `${c.id} ${c.kind === "channel" ? "#" : ""}${c.name} (${c.is_private && c.kind === "channel" ? "private " : ""}${c.kind}${c.kind === "direct" ? presenceOf(c.user) : ""})${c.unread ? ` ${c.unread} unread` : ""}${c.mentions ? `, ${c.mentions} mention(s)` : ""}${c.auto ? ", automatic replies on" : ""}${c.topic ? ` — ${readable(c.topic)}` : ""}`;
+      `${c.id} ${c.kind === "channel" ? "#" : ""}${c.name} (${c.is_private && c.kind === "channel" ? "private " : ""}${c.kind}${c.kind === "direct" ? presenceOf(c.user) : ""})${c.unread ? ` ${c.unread} unread` : ""}${c.mentions ? `, ${c.mentions} mention(s)` : ""}${c.auto ? ", automatic replies on" : ""}${c.huddle ? `, ${huddleText(c)}` : ""}${c.topic ? ` — ${readable(c.topic)}` : ""}`;
     return `${list.slice(0, limit).map(line).join("\n") || "No conversations found."}${list.length > limit ? `\n… ${list.length - limit} more` : ""}`;
   },
 
@@ -129,7 +140,7 @@ export const handlers: Record<string, Handler> = {
     if (a.before && a.around) throw new Error('use "before" or "around", not both');
     // Pedir "antes do futuro" traz as últimas sem marcar a conversa como lida.
     const page = a.around ? await api.around(c.id, a.around) : await api.older(c.id, a.before ?? "9999999999.000000");
-    return `${c.name} (${c.id})\n${page.messages.map(messageText).join("\n") || "There are no messages."}${page.has_more && page.messages[0] ? `\n\nThere are older messages: before "${page.messages[0].ts}"` : ""}`;
+    return `${c.name} (${c.id})${c.huddle ? `\n[${huddleText(c)}; join_huddle opens it]` : ""}\n${page.messages.map(messageText).join("\n") || "There are no messages."}${page.has_more && page.messages[0] ? `\n\nThere are older messages: before "${page.messages[0].ts}"` : ""}`;
   },
 
   read_thread: async (a) => {
@@ -251,6 +262,31 @@ export const handlers: Record<string, Handler> = {
     return `showing "${c.name}"`;
   },
 
+  join_huddle: async (a, call) => {
+    const c = await conversationOf(a.conversation);
+    // A lista pode estar velha: confere com o que o app sabe agora.
+    const now = (await api.conversations()).find((x) => x.id === c.id) ?? c;
+    st().upsertConversation(now);
+    if (!now.huddle) throw new Error(`there is no huddle in progress in "${c.name}"`);
+    await call.confirm(
+      `Entrar na huddle de "${c.name}"?`,
+      [`Quem está: ${now.huddle.participants.map(userName).join(", ")}`, "Abre no Slack, no navegador ou no app oficial. Quem está na huddle vai ver você entrar."],
+      "Entrar",
+    );
+    await api.joinHuddle(c.id);
+    if (st().ringing?.channel === c.id) useApp.setState({ ringing: null });
+    call.done(`Huddle de "${c.name}" aberta no Slack`);
+    return `opened the huddle of "${c.name}" in Slack; the call itself happens there, not in Prosa`;
+  },
+
+  ignore_call: async (_, call) => {
+    const r = st().ringing;
+    if (!r) return "no one is calling";
+    useApp.setState({ ringing: null });
+    call.done(`Chamada de ${userName(r.from)} ignorada`);
+    return `hid the call from ${userName(r.from)}; the huddle goes on, and join_huddle still joins it`;
+  },
+
   list_favorites: async () => {
     online();
     await st().loadSections();
@@ -358,6 +394,7 @@ export const handlers: Record<string, Handler> = {
       ai_ready: o.claude_ready,
       claude,
       version: o.version,
+      incoming_huddle_call: ringingText(),
     });
   },
 
@@ -431,8 +468,8 @@ export const handlers: Record<string, Handler> = {
     const { ai } = await api.settings();
     if (a.signature_on === false && ai.signature_on) await call.confirm("Parar de marcar as mensagens que a IA manda sozinha?", ["Quem recebe não vai saber que a resposta foi automática."], "Parar de marcar");
     await changeSettings("Preferências alteradas", call, (s) => {
-      const { launch_at_login, start_minimized, close_to_tray, notifications, delay_seconds, ...rest } = a;
-      const app = Object.fromEntries(Object.entries({ launch_at_login, start_minimized, close_to_tray, notifications }).filter(([, v]) => v !== undefined));
+      const { launch_at_login, start_minimized, close_to_tray, notifications, ring, raise_on_call, delay_seconds, ...rest } = a;
+      const app = Object.fromEntries(Object.entries({ launch_at_login, start_minimized, close_to_tray, notifications, ring, raise_on_call }).filter(([, v]) => v !== undefined));
       return { ...s, ...app, ai: { ...s.ai, ...rest, ...(delay_seconds !== undefined && { delay_secs: delay_seconds }) } };
     });
     return settingsText();

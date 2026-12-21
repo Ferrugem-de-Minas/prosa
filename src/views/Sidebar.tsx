@@ -177,6 +177,11 @@ function Row({ c }: { c: ConversationView }) {
           )}
         </span>
         <span className="row-name">{c.name}</span>
+        {c.huddle && (
+          <span className="row-huddle" title={`Huddle em andamento (${c.huddle.participants.length} ${c.huddle.participants.length === 1 ? "pessoa" : "pessoas"})`}>
+            <Icon name="headphones" size={13} />
+          </span>
+        )}
         {c.auto && (
           <span className="row-bot" title="Respostas automáticas ligadas">
             <Icon name="bot" size={13} />

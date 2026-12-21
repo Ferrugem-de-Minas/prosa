@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { api, errorText } from "./api/commands";
-import type { Activity, ClaudeStatus, Connection, ConversationView, Message } from "./api/types";
+import type { Activity, ClaudeStatus, Connection, ConversationView, Message, Ring } from "./api/types";
 import { Icon } from "./components/Icon";
 import { setCustomEmoji } from "./lib/emoji";
 import { McpHost } from "./mcp/McpHost";
@@ -9,6 +9,7 @@ import { useApp, useSelected } from "./state/store";
 import { ActivityPanel } from "./views/ActivityPanel";
 import { ChatView } from "./views/ChatView";
 import { InboxView } from "./views/InboxView";
+import { IncomingCall } from "./views/Huddle";
 import { LoginView } from "./views/LoginView";
 import { RuleDialog } from "./views/RuleDialog";
 import { SearchDialog } from "./views/SearchDialog";
@@ -107,6 +108,13 @@ export default function App() {
         clearTimeout(sectionsTimer);
         sectionsTimer = setTimeout(() => s().loadSections(), 800);
       }),
+      listen<Ring>("huddle-ringing", (e) => useApp.setState({ ringing: e.payload })),
+      listen<{ channel: string; room: string }>("huddle-ring-stop", (e) => {
+        const r = s().ringing;
+        const { channel, room } = e.payload;
+        // Sem conversa nem huddle no aviso, vale para a chamada que estiver tocando.
+        if (r && ((!channel && !room) || r.channel === channel || (room && r.room === room))) useApp.setState({ ringing: null });
+      }),
       listen<Activity>("ai-activity", (e) => s().onActivity(e.payload)),
       listen("inbox-changed", () => s().loadInbox()),
       listen("settings-changed", () => s().refreshSettings()),
@@ -168,6 +176,7 @@ export default function App() {
       <SearchDialog />
       <SettingsDialog />
       <McpHost />
+      <IncomingCall />
       <Toast />
     </div>
   );

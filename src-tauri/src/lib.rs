@@ -195,6 +195,7 @@ pub fn run() {
             commands::list_sections,
             commands::set_star,
             commands::open_direct,
+            commands::join_huddle,
             commands::search_messages,
             commands::audio_start,
             commands::audio_stop,
