@@ -102,6 +102,9 @@ pub struct Message {
     pub text: String,
     pub subtype: String,
     pub thread_ts: String,
+    /// Em respostas de thread, quem começou a thread.
+    #[serde(skip_serializing)]
+    pub parent_user_id: String,
     pub reply_count: u32,
     pub edited: Option<Edited>,
     pub files: Vec<File>,
@@ -177,6 +180,9 @@ pub struct Count {
     pub id: String,
     #[serde(deserialize_with = "loose")]
     pub latest: String,
+    /// Até onde você já leu.
+    #[serde(deserialize_with = "loose")]
+    pub last_read: String,
     pub mention_count: u32,
     pub has_unreads: bool,
 }

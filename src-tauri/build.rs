@@ -36,6 +36,8 @@ fn main() {
         "set_rule",
         "suggest_reply",
         "activity",
+        "list_inbox",
+        "read_inbox",
         "get_settings",
         "save_settings",
         "set_paused",

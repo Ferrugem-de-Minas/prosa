@@ -43,6 +43,8 @@
     "allow-set-rule",
     "allow-suggest-reply",
     "allow-activity",
+    "allow-list-inbox",
+    "allow-read-inbox",
     "allow-get-settings",
     "allow-save-settings",
     "allow-set-paused",

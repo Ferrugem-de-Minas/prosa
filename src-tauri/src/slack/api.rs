@@ -222,6 +222,12 @@ impl SlackApi {
         Ok(page)
     }
 
+    /// Uma mensagem só, pelo ts (fora de threads). `None` se não está mais lá.
+    pub async fn message(&self, channel: &str, ts: &str) -> Result<Option<Message>, ApiError> {
+        let p = vec![("latest", ts.to_string()), ("inclusive", "true".into())];
+        Ok(self.history_raw(channel, 1, p).await?.messages.into_iter().find(|m| m.ts == ts))
+    }
+
     async fn history_raw(&self, channel: &str, limit: u32, extra: Vec<(&str, String)>) -> Result<HistoryPage, ApiError> {
         let mut p = vec![("channel", channel.to_string()), ("limit", limit.to_string())];
         p.extend(extra);

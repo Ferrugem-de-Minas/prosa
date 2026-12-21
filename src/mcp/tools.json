@@ -173,6 +173,67 @@
     }
   },
   {
+    "name": "view_activity",
+    "description": "Shows the Slack activity of the user, as in the Activity screen: mentions, direct messages, replies in threads the user started and reactions to the user's messages, newest first. Each line starts with the item id, then whether it is unread.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "direct",
+            "mention",
+            "thread_reply",
+            "reaction"
+          ],
+          "description": "Only this kind."
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "Only the unread items."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300,
+          "description": "(50 by default)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "mark_activity_read",
+    "description": "Marks items of the Activity screen as read, by the ids from view_activity, or all of them. The conversations in Slack stay as they are.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids from view_activity."
+        },
+        "all": {
+          "type": "boolean",
+          "description": "Marks every item as read."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "send_message",
     "description": "Sends a message as the user. The user sees the exact text and confirms in the Prosa window.",
     "inputSchema": {

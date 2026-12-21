@@ -21,7 +21,8 @@ pub enum RtmEvent {
     Typing { channel: String, user: String },
     /// Essas pessoas ficaram ativas (online) ou ausentes.
     Presence { users: Vec<String>, active: bool },
-    Reaction { channel: String, ts: String, user: String, name: String, added: bool },
+    /// `owner` é o autor da mensagem que recebeu a reação.
+    Reaction { channel: String, ts: String, user: String, name: String, added: bool, owner: String },
     /// Entrou ou saiu de conversas: recarregar a lista.
     ConversationsChanged,
     /// Favoritos ou seções da barra lateral mudaram em outro lugar.
@@ -58,6 +59,7 @@ pub fn parse(text: &str) -> Option<RtmEvent> {
             user: s("user"),
             name: s("reaction"),
             added: kind == "reaction_added",
+            owner: s("item_user"),
         },
         "channel_joined" | "channel_left" | "group_joined" | "group_left" | "im_created" | "im_open" | "mpim_open"
         | "mpim_joined" | "channel_archive" | "channel_rename" | "group_rename" => RtmEvent::ConversationsChanged,
@@ -238,8 +240,8 @@ mod tests {
         assert_eq!(parse(r#"{"type":"pong","reply_to":3}"#), None);
         assert_eq!(parse(r#"{"ok":true,"reply_to":3,"ts":"1"}"#), None);
         assert_eq!(parse(r#"{"type":"coisa_nova"}"#), Some(RtmEvent::Unknown("coisa_nova".into())));
-        let r = parse(r#"{"type":"reaction_added","user":"U1","reaction":"tada","item":{"channel":"C1","ts":"9.9"}}"#);
-        assert!(matches!(r, Some(RtmEvent::Reaction { added: true, .. })));
+        let r = parse(r#"{"type":"reaction_added","user":"U1","reaction":"tada","item_user":"U2","item":{"channel":"C1","ts":"9.9"}}"#);
+        assert!(matches!(r, Some(RtmEvent::Reaction { added: true, ref owner, .. }) if owner == "U2"));
         assert_eq!(
             parse(r#"{"type":"presence_change","users":["U2","U3"],"presence":"active"}"#),
             Some(RtmEvent::Presence { users: vec!["U2".into(), "U3".into()], active: true })

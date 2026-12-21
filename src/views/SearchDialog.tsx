@@ -88,6 +88,7 @@ function Dialog({ scope }: { scope: string | null }) {
       return;
     }
     close();
+    useApp.setState({ view: "chats" });
     useApp.getState().jump(h.channel, h.ts, h.thread_ts);
   };
 

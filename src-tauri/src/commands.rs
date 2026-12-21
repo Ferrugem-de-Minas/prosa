@@ -1,6 +1,7 @@
 //! O que a interface pode chamar. Só traduz para as camadas de dentro.
 
 use crate::ai::autopilot::Activity;
+use crate::domain::inbox::InboxItem;
 use crate::domain::rules::AutoRule;
 use crate::domain::settings::Settings;
 use crate::domain::workspace::{ConversationView, UserView};
@@ -114,6 +115,8 @@ pub async fn open_conversation(app: AppHandle, st: State<'_, AppState>, id: Stri
     let page = api.history_page(&id, PAGE, None).await?;
     if let Some(last) = page.messages.last() {
         let _ = api.mark(&id, &last.ts).await;
+        st.inbox.lock().unwrap().mark(&id, &last.ts);
+        slack::inbox_changed(&app);
     }
     {
         let mut ws = st.ws.lock().unwrap();
@@ -154,8 +157,11 @@ fn meet(app: &AppHandle, list: &[Message]) {
 }
 
 #[tauri::command]
-pub async fn mark_read(st: State<'_, AppState>, id: String, ts: String) -> R<()> {
-    Ok(api(&st)?.mark(&id, &ts).await?)
+pub async fn mark_read(app: AppHandle, st: State<'_, AppState>, id: String, ts: String) -> R<()> {
+    api(&st)?.mark(&id, &ts).await?;
+    st.inbox.lock().unwrap().mark(&id, &ts);
+    slack::inbox_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -395,6 +401,19 @@ pub async fn suggest_reply(st: State<'_, AppState>, id: String, hint: String, th
     };
     let brain = st.brain()?;
     crate::ai::suggest(&brain, &ai.model, &ctx, &hint).await
+}
+
+/// A atividade do Slack: menções, diretas, respostas nas suas threads e reações.
+#[tauri::command]
+pub fn list_inbox(st: State<'_, AppState>) -> Vec<InboxItem> {
+    st.inbox.lock().unwrap().list()
+}
+
+/// Marca itens da atividade como lidos; sem ids, todos. Não mexe nas conversas do Slack.
+#[tauri::command]
+pub fn read_inbox(app: AppHandle, st: State<'_, AppState>, ids: Vec<String>) {
+    st.inbox.lock().unwrap().read(&ids, crate::ai::autopilot::now() as f64);
+    slack::inbox_changed(&app);
 }
 
 #[tauri::command]

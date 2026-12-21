@@ -8,6 +8,7 @@ import { McpHost } from "./mcp/McpHost";
 import { useApp, useSelected } from "./state/store";
 import { ActivityPanel } from "./views/ActivityPanel";
 import { ChatView } from "./views/ChatView";
+import { InboxView } from "./views/InboxView";
 import { LoginView } from "./views/LoginView";
 import { RuleDialog } from "./views/RuleDialog";
 import { SearchDialog } from "./views/SearchDialog";
@@ -60,6 +61,7 @@ export default function App() {
   const overview = useApp((s) => s.overview);
   const selected = useSelected();
   const panel = useApp((s) => s.panel);
+  const view = useApp((s) => s.view);
 
   useEffect(() => {
     const s = () => useApp.getState();
@@ -106,6 +108,7 @@ export default function App() {
         sectionsTimer = setTimeout(() => s().loadSections(), 800);
       }),
       listen<Activity>("ai-activity", (e) => s().onActivity(e.payload)),
+      listen("inbox-changed", () => s().loadInbox()),
       listen("settings-changed", () => s().refreshSettings()),
       listen<ClaudeStatus>("claude-changed", (e) => {
         useApp.setState({ claude: e.payload });
@@ -158,7 +161,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {selected ? <ChatView c={selected} /> : <Welcome />}
+        {view === "inbox" ? <InboxView /> : selected ? <ChatView c={selected} /> : <Welcome />}
       </main>
       {panel === "activity" && <ActivityPanel />}
       <RuleDialog />

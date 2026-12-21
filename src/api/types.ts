@@ -156,6 +156,23 @@ export interface Activity {
   reason: string;
 }
 
+export type InboxKind = "direct" | "mention" | "thread_reply" | "reaction";
+
+/** Um item da atividade do Slack: menção, direta, resposta na sua thread ou reação. */
+export interface InboxItem {
+  id: string;
+  kind: InboxKind;
+  channel: string;
+  ts: string;
+  thread_ts: string;
+  user: string;
+  username: string;
+  text: string;
+  reaction: string;
+  at: number;
+  read: boolean;
+}
+
 export type Engine = "subscription" | "api";
 
 export interface ClaudeStatus {

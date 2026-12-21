@@ -24,7 +24,9 @@ Você entra com a sua conta, conversa normalmente e, em cada conversa, pode liga
     colando um print com `Ctrl+V` ou arrastando para a conversa ou para a thread.
 - **Busca:** `Ctrl+K` acha pessoas (nome, usuário, e-mail ou cargo), canais e mensagens;
   `Ctrl+F` busca só na conversa aberta. Clicar no resultado leva até a mensagem.
-- **Não lidas e menções** na lista (com filtro), notificações do sistema para diretas e menções.
+- **Não lidas e menções** na lista (com filtro), notificações do sistema para diretas, menções e respostas nas suas threads.
+- **Atividade**, como no Slack: menções, mensagens diretas, respostas nas suas threads e reações às suas mensagens,
+  com abas (Todas, MDs, Menções, Conversas, Reações), filtro de não lidas e a conversa aberta ao lado ao clicar num item.
 - **Respostas automáticas por conversa**, com o botão no topo de cada conversa aberta:
   - o Claude espera alguns segundos (20 por padrão), junta mensagens seguidas e só responde se você não responder antes;
   - em canais, responde só quando mencionam você (dá para mudar);
@@ -92,7 +94,7 @@ No AppImage, troque o segundo `prosa` pelo caminho do arquivo; o botão **Claude
 só pedir: "veja o que o time combinou hoje sobre o deploy e escreva uma resposta para eu confirmar".
 
 - Com o app fechado, as ferramentas avisam que é preciso abrir.
-- Cobre o app inteiro: conversas, busca, mensagens, reações, arquivos, áudios, respostas automáticas, atividade da IA
+- Cobre o app inteiro: conversas, atividade, busca, mensagens, reações, arquivos, áudios, respostas automáticas, atividade da IA
   e preferências.
 - **Espera a sua confirmação na janela do Prosa:** enviar mensagens, arquivos e áudios, reagir, ligar respostas
   automáticas e sair da conta. Ela mostra o texto final e a conversa.
