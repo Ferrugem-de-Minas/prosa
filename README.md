@@ -6,6 +6,11 @@ Cliente leve do Slack para Linux, em Rust (Tauri 2) e React, com o **Claude** aj
 Você entra com a sua conta, conversa normalmente e, em cada conversa, pode ligar as
 **respostas automáticas**: o Claude responde por você, com freios e com um registro de tudo o que fez.
 
+> **Leve na memória: o Prosa usa cerca de 117 MB de RAM.**
+> Sem Electron e sem Chromium embutido: a janela usa o WebKit que o Linux já tem, e o resto roda em Rust.
+> Medido no Ubuntu 24.04 depois de 4 horas aberto, somando todos os processos do app (PSS).
+> No mesmo computador e no mesmo momento, o Slack oficial (Electron) usava 727 MB: o Prosa usa cerca de 6 vezes menos.
+
 ![Conversa](docs/screenshots/conversa.png)
 
 ## O que ele faz
