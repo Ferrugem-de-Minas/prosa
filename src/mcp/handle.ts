@@ -43,6 +43,12 @@ function only<T extends { id: string; name: string }>(list: T[], wanted: string)
 
 const userName = (id: string) => st().users[id]?.name ?? id;
 
+/** ", online" ou ", away" quando o Slack já contou a presença da pessoa. */
+const presenceOf = (id: string) => {
+  const p = st().presence[id];
+  return p === undefined ? "" : p ? ", online" : ", away";
+};
+
 /** Códigos do Slack viram nomes. */
 const readable = (text: string) =>
   hideText(
@@ -108,13 +114,13 @@ export const handlers: Record<string, Handler> = {
     if (a.kind) list = list.filter((c) => c.kind === a.kind);
     const limit = a.limit ?? 100;
     const line = (c: ConversationView) =>
-      `${c.id} ${c.kind === "channel" ? "#" : ""}${c.name} (${c.is_private && c.kind === "channel" ? "private " : ""}${c.kind})${c.unread ? ` ${c.unread} unread` : ""}${c.mentions ? `, ${c.mentions} mention(s)` : ""}${c.auto ? ", automatic replies on" : ""}${c.topic ? ` — ${readable(c.topic)}` : ""}`;
+      `${c.id} ${c.kind === "channel" ? "#" : ""}${c.name} (${c.is_private && c.kind === "channel" ? "private " : ""}${c.kind}${c.kind === "direct" ? presenceOf(c.user) : ""})${c.unread ? ` ${c.unread} unread` : ""}${c.mentions ? `, ${c.mentions} mention(s)` : ""}${c.auto ? ", automatic replies on" : ""}${c.topic ? ` — ${readable(c.topic)}` : ""}`;
     return `${list.slice(0, limit).map(line).join("\n") || "No conversations found."}${list.length > limit ? `\n… ${list.length - limit} more` : ""}`;
   },
 
   list_people: async (a) => {
     online();
-    const line = (u: UserView) => `${u.id} ${u.name} (@${u.handle})${u.title ? ` — ${u.title}` : ""}${u.email ? ` ${u.email}` : ""}${u.is_bot ? " [bot]" : ""}`;
+    const line = (u: UserView) => `${u.id} ${u.name} (@${u.handle}${presenceOf(u.id)})${u.title ? ` — ${u.title}` : ""}${u.email ? ` ${u.email}` : ""}${u.is_bot ? " [bot]" : ""}`;
     return searchPeople(people(), a.search, undefined, a.limit ?? 20).map(line).join("\n") || "No one found.";
   },
 
@@ -165,6 +171,25 @@ export const handlers: Record<string, Handler> = {
     if (sent.ts) st().onMessage(c.id, sent);
     call.done(`Enviada para "${c.name}": ${a.text.trim().slice(0, 120)}`);
     return `sent to "${c.name}", ts ${sent.ts}`;
+  },
+
+  send_files: async (a, call) => {
+    const c = await conversationOf(a.conversation, true);
+    const paths: string[] = (a.paths ?? []).map((p: string) => p.trim()).filter(Boolean);
+    if (!paths.length) throw new Error("give at least one file path");
+    if (paths.length > 10) throw new Error("Slack takes up to 10 files per message");
+    if (paths.some((p) => !/^(\/|[A-Za-z]:[\\/])/.test(p))) throw new Error("use absolute paths");
+    const raw = (a.text ?? "").trim();
+    const text = raw ? encode(raw) : "";
+    const names = paths.map((p) => p.split(/[\\/]/).pop() || p);
+    await call.confirm(
+      `Enviar ${paths.length === 1 ? `"${names[0]}"` : `${paths.length} arquivos`} para "${c.name}"?`,
+      [...paths.map((p) => `Arquivo: ${p}`), ...(raw ? [raw] : []), ...THREAD(a.thread)],
+      "Enviar",
+    );
+    await api.sendFiles(c.id, text, paths.map((path) => ({ path })), a.thread);
+    call.done(`${paths.length === 1 ? `"${names[0]}" enviado` : `${paths.length} arquivos enviados`} para "${c.name}"`);
+    return `sent ${names.join(", ")} to "${c.name}"`;
   },
 
   react: async (a, call) => {

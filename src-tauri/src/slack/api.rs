@@ -7,6 +7,13 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Duration;
 
+/// Um arquivo a enviar.
+pub struct Upload {
+    pub name: String,
+    pub title: String,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Clone)]
 pub struct Credentials {
     pub token: String,
@@ -297,31 +304,42 @@ impl SlackApi {
 
     /// Envia um arquivo para a conversa: pede o endereço, manda os bytes e publica.
     pub async fn upload(&self, channel: &str, thread_ts: Option<&str>, name: &str, title: &str, bytes: Vec<u8>) -> Result<(), ApiError> {
+        self.upload_files(channel, thread_ts, "", vec![Upload { name: name.into(), title: title.into(), bytes }]).await
+    }
+
+    /// Envia vários arquivos numa mensagem só, com um texto opcional junto.
+    pub async fn upload_files(&self, channel: &str, thread_ts: Option<&str>, text: &str, files: Vec<Upload>) -> Result<(), ApiError> {
         #[derive(serde::Deserialize, Default)]
         #[serde(default)]
         struct R {
             upload_url: String,
             file_id: String,
         }
-        let p = [("filename", name.to_string()), ("length", bytes.len().to_string())];
-        let r: R = self.get("files.getUploadURLExternal", &p).await?;
-        if r.file_id.is_empty() || !(is_slack_file(&r.upload_url) || r.upload_url.starts_with(&self.base)) {
-            return Err(ApiError::Shape("endereço de envio inesperado".into()));
+        let mut done = Vec::with_capacity(files.len());
+        for f in files {
+            let p = [("filename", f.name.clone()), ("length", f.bytes.len().to_string())];
+            let r: R = self.get("files.getUploadURLExternal", &p).await?;
+            if r.file_id.is_empty() || !(is_slack_file(&r.upload_url) || r.upload_url.starts_with(&self.base)) {
+                return Err(ApiError::Shape("endereço de envio inesperado".into()));
+            }
+            // O endereço já vale como autorização: a sessão não vai junto.
+            self.http
+                .post(&r.upload_url)
+                .header("Content-Type", "application/octet-stream")
+                .timeout(Duration::from_secs(600))
+                .body(f.bytes)
+                .send()
+                .await
+                .and_then(|r| r.error_for_status())
+                .map_err(|e| ApiError::Transport(e.to_string()))?;
+            done.push(serde_json::json!({ "id": r.file_id, "title": f.title }));
         }
-        // O endereço já vale como autorização: a sessão não vai junto.
-        self.http
-            .post(&r.upload_url)
-            .header("Content-Type", "application/octet-stream")
-            .timeout(Duration::from_secs(180))
-            .body(bytes)
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(|e| ApiError::Transport(e.to_string()))?;
-        let files = serde_json::json!([{ "id": r.file_id, "title": title }]).to_string();
-        let mut p = vec![("files", files), ("channel_id", channel.to_string())];
+        let mut p = vec![("files", Value::Array(done).to_string()), ("channel_id", channel.to_string())];
         if let Some(t) = thread_ts.filter(|t| !t.is_empty()) {
             p.push(("thread_ts", t.to_string()));
+        }
+        if !text.trim().is_empty() {
+            p.push(("initial_comment", text.to_string()));
         }
         self.get::<Value>("files.completeUploadExternal", &p).await.map(|_| ())
     }

@@ -24,6 +24,7 @@ const paths = {
   chevron: "M9 6l6 6-6 6",
   terminal: "M4 5h16v14H4zM8 10l3 2-3 2M13 15h3",
   lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+  paperclip: "M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7",
   file: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5",
   download: "M12 4v12M7 11l5 5 5-5M4 20h16",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",

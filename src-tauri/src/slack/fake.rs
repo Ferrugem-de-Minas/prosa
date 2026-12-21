@@ -1,7 +1,7 @@
 //! Um Slack falso, local, para testar o cliente de ponta a ponta sem conta de verdade:
 //! confere que token e cookie vão em toda chamada e que o tempo real entrega os eventos.
 
-use super::api::{ApiError, Credentials, SlackApi};
+use super::api::{ApiError, Credentials, SlackApi, Upload};
 use super::rtm::{self, RtmEvent};
 use futures_util::{SinkExt, StreamExt};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use tokio_tungstenite::tungstenite::Message as Frame;
 struct Seen {
     calls: Vec<(String, String, String)>, // método, corpo, cookie
     ws_cookie: String,
+    ws_frames: Vec<String>,
 }
 
 async fn serve_http(listener: TcpListener, ws_port: u16, seen: Arc<Mutex<Seen>>) {
@@ -85,8 +86,15 @@ async fn serve_ws(listener: TcpListener, seen: Arc<Mutex<Seen>>) {
     ws.send(Frame::Text(r#"{"type":"message","channel":"D1","user":"U2","text":"oi <@U1>","ts":"4.0"}"#.into())).await.unwrap();
     ws.send(Frame::Text(r#"{"type":"evento_do_futuro","x":1}"#.into())).await.unwrap();
     while let Some(Ok(f)) = ws.next().await {
-        if let Frame::Close(_) = f {
-            break;
+        match f {
+            Frame::Close(_) => break,
+            // Responde ao pedido de presença como o Slack: quem está ativo.
+            Frame::Text(t) if t.contains(r#""type":"presence_query""#) => {
+                seen.lock().unwrap().ws_frames.push(t.to_string());
+                ws.send(Frame::Text(r#"{"type":"presence_change","users":["U2"],"presence":"active"}"#.into())).await.unwrap();
+            }
+            Frame::Text(t) => seen.lock().unwrap().ws_frames.push(t.to_string()),
+            _ => {}
         }
     }
 }
@@ -138,18 +146,35 @@ async fn cliente_de_ponta_a_ponta() {
         assert!(body.contains("F9") && body.contains("channel_id=D1") && body.contains("thread_ts=1.0"), "{body}");
     }
 
+    let two = vec![
+        Upload { name: "foto.png".into(), title: "foto.png".into(), bytes: b"PNG1".to_vec() },
+        Upload { name: "nota.pdf".into(), title: "nota.pdf".into(), bytes: b"PDF2".to_vec() },
+    ];
+    seen.lock().unwrap().calls.clear();
+    api.upload_files("C1", None, "olha só <@U2>", two).await.unwrap();
+    {
+        let s = seen.lock().unwrap();
+        assert_eq!(s.calls.iter().filter(|c| c.0 == "files.getUploadURLExternal").count(), 2, "um endereço por arquivo");
+        let (_, body, _) = s.calls.iter().find(|c| c.0 == "files.completeUploadExternal").unwrap();
+        assert!(body.contains("channel_id=C1") && body.contains("initial_comment=olha") && !body.contains("thread_ts"), "{body}");
+        assert_eq!(s.calls.iter().filter(|c| c.0 == "files.completeUploadExternal").count(), 1, "uma mensagem só");
+    }
+
     let bad = SlackApi::new(&base, Credentials { token: "xoxc-outro".into(), cookie: "xoxd-teste".into() });
     assert!(matches!(bad.auth_test().await, Err(ApiError::SignedOut(_))));
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
-    tokio::spawn(rtm::run(api, tx, stop_rx));
+    let (_people_tx, people_rx) = tokio::sync::watch::channel(vec!["U2".to_string()]);
+    tokio::spawn(rtm::run(api, tx, stop_rx, people_rx));
     assert_eq!(next(&mut rx).await, RtmEvent::Connected);
     match next(&mut rx).await {
         RtmEvent::Message { channel, message } => assert_eq!((channel.as_str(), message.text.as_str()), ("D1", "oi <@U1>")),
         other => panic!("{other:?}"),
     }
     assert_eq!(next(&mut rx).await, RtmEvent::Unknown("evento_do_futuro".into()));
+    assert_eq!(next(&mut rx).await, RtmEvent::Presence { users: vec!["U2".into()], active: true }, "pede a presença ao conectar");
+    assert!(seen.lock().unwrap().ws_frames.iter().any(|f| f.contains("presence_sub") && f.contains("U2")));
     let _ = stop_tx.send(true);
     assert_eq!(seen.lock().unwrap().ws_cookie, "d=xoxd-teste", "o WebSocket também leva o cookie");
 }

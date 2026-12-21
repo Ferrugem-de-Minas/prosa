@@ -16,9 +16,12 @@ Você entra com a sua conta, conversa normalmente e, em cada conversa, pode liga
   - threads, reações, imagens na conversa, outros arquivos (abrem no navegador) e menções com `@`;
   - cartões de apps (Jira, GitHub, CI) e emojis próprios do workspace;
   - formatação do Slack (negrito, código, citações, links, emoji);
-  - mensagens chegam em tempo real, com "fulano está digitando".
+  - mensagens chegam em tempo real, com "fulano está digitando";
+  - quem está online: bolinha verde nas mensagens diretas e "Ativo agora" ou "Ausente" no topo da conversa.
   - favoritos e as suas seções do Slack na barra lateral, com a estrela no topo da conversa;
   - mensagens de voz: grave, ouça antes e envie; as recebidas tocam na conversa.
+  - envie imagens e outros arquivos (até 10 por mensagem, com texto junto): pelo clipe,
+    colando um print com `Ctrl+V` ou arrastando para a conversa ou para a thread.
 - **Busca:** `Ctrl+K` acha pessoas (nome, usuário, e-mail ou cargo), canais e mensagens;
   `Ctrl+F` busca só na conversa aberta. Clicar no resultado leva até a mensagem.
 - **Não lidas e menções** na lista (com filtro), notificações do sistema para diretas e menções.
@@ -91,7 +94,7 @@ só pedir: "veja o que o time combinou hoje sobre o deploy e escreva uma respost
 - Com o app fechado, as ferramentas avisam que é preciso abrir.
 - Cobre o app inteiro: conversas, busca, mensagens, reações, arquivos, áudios, respostas automáticas, atividade da IA
   e preferências.
-- **Espera a sua confirmação na janela do Prosa:** enviar mensagens e áudios, reagir, ligar respostas
+- **Espera a sua confirmação na janela do Prosa:** enviar mensagens, arquivos e áudios, reagir, ligar respostas
   automáticas e sair da conta. Ela mostra o texto final e a conversa.
 - **Ler não marca como lida.** Só abrir a conversa ou pedir para marcar faz isso.
 - **Tokens e chaves são digitados na janela do app**, nunca na conversa.

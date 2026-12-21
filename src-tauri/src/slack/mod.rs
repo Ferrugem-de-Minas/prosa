@@ -72,7 +72,9 @@ pub async fn start(app: AppHandle) -> Result<(), String> {
     ws.set_counts(counts.unwrap_or_default());
     // Sem os grupos, a menção aparece como "@grupo".
     ws.set_groups(groups.unwrap_or_default());
+    let (people_tx, people_rx) = watch::channel(ws.presence_ids());
     *st.ws.lock().unwrap() = ws;
+    *st.presence_people.lock().unwrap() = Some(people_tx);
     st.rules.set_team(&me.team_id);
     *st.session.lock().unwrap() = Some(me.clone());
     *st.api.lock().unwrap() = Some(api.clone());
@@ -81,7 +83,7 @@ pub async fn start(app: AppHandle) -> Result<(), String> {
     let (tx, rx) = mpsc::unbounded_channel();
     let (stop_tx, stop_rx) = watch::channel(false);
     *st.stop.lock().unwrap() = Some(stop_tx);
-    tauri::async_runtime::spawn(rtm::run(api, tx, stop_rx));
+    tauri::async_runtime::spawn(rtm::run(api, tx, stop_rx, people_rx));
     tauri::async_runtime::spawn(pump(app.clone(), rx));
     Ok(())
 }
@@ -138,6 +140,10 @@ async fn pump(app: AppHandle, mut rx: mpsc::UnboundedReceiver<RtmEvent>) {
                 st.ws.lock().unwrap().mark_read(&channel);
                 emit_view(&app, &channel);
             }
+            RtmEvent::Presence { users, active } => {
+                st.ws.lock().unwrap().set_presence(&users, active);
+                let _ = app.emit("slack-presence", serde_json::json!({ "users": users, "active": active }));
+            }
             RtmEvent::Typing { channel, user } => {
                 let _ = app.emit("slack-typing", serde_json::json!({ "channel": channel, "user": user }));
             }
@@ -145,6 +151,7 @@ async fn pump(app: AppHandle, mut rx: mpsc::UnboundedReceiver<RtmEvent>) {
                 if let Some(api) = st.api() {
                     if let Ok(list) = api.conversations().await {
                         st.ws.lock().unwrap().set_conversations(list);
+                        follow_presence(&app);
                         let _ = app.emit("conversations-changed", ());
                     }
                 }
@@ -154,6 +161,20 @@ async fn pump(app: AppHandle, mut rx: mpsc::UnboundedReceiver<RtmEvent>) {
             }
             RtmEvent::Unknown(kind) => st.health.unknown_event(&kind),
         }
+    }
+}
+
+/// Conversas mudaram: passa a acompanhar a presença de quem entrou nelas.
+fn follow_presence(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let ids = st.ws.lock().unwrap().presence_ids();
+    let people = st.presence_people.lock().unwrap();
+    if let Some(tx) = people.as_ref() {
+        tx.send_if_modified(|old| {
+            let changed = *old != ids;
+            *old = ids;
+            changed
+        });
     }
 }
 
@@ -178,6 +199,7 @@ fn on_message(app: &AppHandle, channel: &str, message: Message) {
                 if let Some(api) = st.api() {
                     if let Ok(list) = api.conversations().await {
                         st.ws.lock().unwrap().set_conversations(list);
+                        follow_presence(&app);
                         let _ = app.emit("conversations-changed", ());
                     }
                 }

@@ -19,6 +19,8 @@ pub enum RtmEvent {
     /// O usuário leu a conversa em outro lugar (celular, web).
     Marked { channel: String, ts: String },
     Typing { channel: String, user: String },
+    /// Essas pessoas ficaram ativas (online) ou ausentes.
+    Presence { users: Vec<String>, active: bool },
     Reaction { channel: String, ts: String, user: String, name: String, added: bool },
     /// Entrou ou saiu de conversas: recarregar a lista.
     ConversationsChanged,
@@ -61,7 +63,21 @@ pub fn parse(text: &str) -> Option<RtmEvent> {
         | "mpim_joined" | "channel_archive" | "channel_rename" | "group_rename" => RtmEvent::ConversationsChanged,
         "star_added" | "star_removed" => RtmEvent::SectionsChanged,
         k if k.starts_with("channel_section") => RtmEvent::SectionsChanged,
-        "pong" | "presence_change" | "reconnect_url" | "desktop_notification" | "dnd_updated_user" | "user_change"
+        "presence_change" => {
+            let mut users: Vec<String> = v
+                .get("users")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            if users.is_empty() && !s("user").is_empty() {
+                users.push(s("user"));
+            }
+            if users.is_empty() {
+                return None;
+            }
+            RtmEvent::Presence { users, active: s("presence") == "active" }
+        }
+        "pong" | "reconnect_url" | "desktop_notification" | "dnd_updated_user" | "user_change"
         | "pref_change" | "emoji_changed" | "thread_marked" | "update_thread_state" | "badge_counts_updated"
         | "hidden_channels_changed" | "member_joined_channel" | "member_left_channel" | "user_huddle_changed"
         | "user_status_changed" | "file_shared" | "file_public" | "file_created" | "file_change" => return None,
@@ -70,14 +86,33 @@ pub fn parse(text: &str) -> Option<RtmEvent> {
     })
 }
 
+/// Pede ao Slack a presença dessas pessoas agora e avisos quando ela mudar.
+fn presence_frames(id: &mut u64, ids: &[String]) -> Vec<String> {
+    if ids.is_empty() {
+        return vec![];
+    }
+    let mut out = vec![];
+    *id += 1;
+    out.push(serde_json::json!({ "id": *id, "type": "presence_sub", "ids": ids }).to_string());
+    *id += 1;
+    out.push(serde_json::json!({ "id": *id, "type": "presence_query", "ids": ids }).to_string());
+    out
+}
+
 /// Mantém a conexão de pé até `stop` virar true. Reconecta sozinho com espera crescente.
-pub async fn run(api: SlackApi, tx: mpsc::UnboundedSender<RtmEvent>, mut stop: watch::Receiver<bool>) {
+/// `people` diz de quem acompanhar a presença; muda quando a lista de conversas muda.
+pub async fn run(
+    api: SlackApi,
+    tx: mpsc::UnboundedSender<RtmEvent>,
+    mut stop: watch::Receiver<bool>,
+    mut people: watch::Receiver<Vec<String>>,
+) {
     let mut wait = 2u64;
     loop {
         if *stop.borrow() {
             return;
         }
-        match session(&api, &tx, &mut stop).await {
+        match session(&api, &tx, &mut stop, &mut people).await {
             Ok(()) => return,
             Err(Fatal::SignedOut(c)) => {
                 let _ = tx.send(RtmEvent::SignedOut(c));
@@ -108,6 +143,7 @@ async fn session(
     api: &SlackApi,
     tx: &mpsc::UnboundedSender<RtmEvent>,
     stop: &mut watch::Receiver<bool>,
+    people: &mut watch::Receiver<Vec<String>>,
 ) -> Result<(), Fatal> {
     let url = match api.rtm_url().await {
         Ok(u) => u,
@@ -130,6 +166,14 @@ async fn session(
                 let _ = sink.close().await;
                 return Ok(());
             }
+            Ok(()) = people.changed() => {
+                let ids = people.borrow_and_update().clone();
+                for f in presence_frames(&mut id, &ids) {
+                    if sink.send(Frame::Text(f)).await.is_err() {
+                        return Err(Fatal::Retry("conexão caiu".into(), true));
+                    }
+                }
+            }
             _ = ping.tick() => {
                 if last_seen.elapsed() > Duration::from_secs(70) {
                     return Err(Fatal::Retry("o Slack parou de responder".into(), true));
@@ -146,6 +190,15 @@ async fn session(
                     Some(Ok(Frame::Text(t))) => {
                         if let Some(ev) = parse(&t) {
                             let reconnect = matches!(ev, RtmEvent::Disconnected(_));
+                            // Cada conexão nova precisa pedir a presença de novo.
+                            if ev == RtmEvent::Connected {
+                                let ids = people.borrow_and_update().clone();
+                                for f in presence_frames(&mut id, &ids) {
+                                    if sink.send(Frame::Text(f)).await.is_err() {
+                                        return Err(Fatal::Retry("conexão caiu".into(), true));
+                                    }
+                                }
+                            }
                             let _ = tx.send(ev);
                             if reconnect {
                                 return Err(Fatal::Retry("o Slack pediu para reconectar".into(), true));
@@ -187,5 +240,18 @@ mod tests {
         assert_eq!(parse(r#"{"type":"coisa_nova"}"#), Some(RtmEvent::Unknown("coisa_nova".into())));
         let r = parse(r#"{"type":"reaction_added","user":"U1","reaction":"tada","item":{"channel":"C1","ts":"9.9"}}"#);
         assert!(matches!(r, Some(RtmEvent::Reaction { added: true, .. })));
+        assert_eq!(
+            parse(r#"{"type":"presence_change","users":["U2","U3"],"presence":"active"}"#),
+            Some(RtmEvent::Presence { users: vec!["U2".into(), "U3".into()], active: true })
+        );
+        assert_eq!(
+            parse(r#"{"type":"presence_change","user":"U2","presence":"away"}"#),
+            Some(RtmEvent::Presence { users: vec!["U2".into()], active: false })
+        );
+        assert_eq!(parse(r#"{"type":"presence_change","presence":"away"}"#), None);
+        assert!(presence_frames(&mut 0, &[]).is_empty());
+        let f = presence_frames(&mut 0, &["U2".into()]);
+        assert!(f[0].contains(r#""type":"presence_sub""#) && f[0].contains(r#""ids":["U2"]"#), "{f:?}");
+        assert!(f[1].contains(r#""type":"presence_query""#), "{f:?}");
     }
 }

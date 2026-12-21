@@ -1,7 +1,7 @@
 [
   {
     "name": "list_conversations",
-    "description": "Lists channels, groups and direct messages, the most recent first, with unread messages and mentions.",
+    "description": "Lists channels, groups and direct messages, the most recent first, with unread messages and mentions, and whether the person of each direct message is online.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -38,7 +38,7 @@
   },
   {
     "name": "list_people",
-    "description": "Finds people of the workspace by name, user name, email or title.",
+    "description": "Finds people of the workspace by name, user name, email or title. Shows whether each person is online or away, when Slack has told.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -194,6 +194,46 @@
       "required": [
         "conversation",
         "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_files",
+    "description": "Sends images or other files from this computer to a conversation as the user, in one message, with optional text. The user confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "Absolute paths of the files on this computer, up to 10."
+        },
+        "text": {
+          "type": "string",
+          "description": "Optional message sent with the files. In Slack formatting; write @Full Name to mention someone."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message to reply to in its thread."
+        }
+      },
+      "required": [
+        "conversation",
+        "paths"
       ],
       "additionalProperties": false
     },

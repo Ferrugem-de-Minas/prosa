@@ -3,6 +3,7 @@ import { api, errorText } from "../api/commands";
 import { Avatar } from "../components/Avatar";
 import { EmojiPicker } from "../components/Emoji";
 import { Icon, type IconName } from "../components/Icon";
+import { admit, base64Of, isImage, readAttachment, sizeText, type Attachment } from "../lib/attach";
 import { encodeMentions, mentionAt } from "../lib/compose";
 import { emoji } from "../lib/emoji";
 import { searchPeople } from "../lib/search";
@@ -11,6 +12,8 @@ import { VoiceRecorder } from "./VoiceRecorder";
 
 /** Rascunhos por conversa (e thread), enquanto o app está aberto. */
 const drafts = new Map<string, string>();
+/** Anexos por conversa (e thread), do mesmo jeito. */
+const attached = new Map<string, Attachment[]>();
 
 const FORMATS: { icon: IconName; label: string; mark: string }[] = [
   { icon: "bold", label: "Negrito", mark: "*" },
@@ -23,6 +26,8 @@ const FORMATS: { icon: IconName; label: string; mark: string }[] = [
 export function Composer({ channel, placeholder, threadTs }: { channel: string; placeholder: string; threadTs?: string }) {
   const draftKey = `${channel}:${threadTs ?? ""}`;
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? "");
+  const [files, setFilesState] = useState<Attachment[]>(() => attached.get(draftKey) ?? []);
+  const [dropping, setDropping] = useState(false);
   const [sending, setSending] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -30,9 +35,12 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
   const [dismissed, setDismissed] = useState(-1);
   const [picker, setPicker] = useState<DOMRect | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const chooser = useRef<HTMLInputElement>(null);
   const picked = useRef(new Map<string, string>());
   const claudeReady = useApp((s) => s.overview?.claude_ready ?? false);
   const users = useApp((s) => s.users);
+  const presence = useApp((s) => s.presence);
   const recording = useApp((s) => s.recording);
   const typing = useApp((s) => s.typing[channel]);
   const typer = useApp((s) => (typing ? s.users[typing.user]?.name : undefined));
@@ -43,7 +51,74 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
     setTextState(t);
   };
 
+  const setFiles = (update: (old: Attachment[]) => Attachment[]) =>
+    setFilesState((old) => {
+      const next = update(old);
+      if (next.length) attached.set(draftKey, next);
+      else attached.delete(draftKey);
+      return next;
+    });
+
+  /** Lê e junta aos anexos; avisa do que não coube. */
+  const attach = async (list: File[]) => {
+    if (!list.length) return;
+    const { ok, problem } = admit(attached.get(draftKey)?.length ?? 0, list);
+    if (problem) useApp.getState().notify(problem, "error");
+    try {
+      const read = await Promise.all(ok.map(readAttachment));
+      setFiles((old) => [...old, ...admit(old.length, read).ok]);
+    } catch (e) {
+      useApp.getState().notify(errorText(e), "error");
+    }
+    box.current?.focus();
+  };
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+
   useEffect(() => box.current?.focus(), []);
+
+  // Arrastar arquivos para a conversa (ou para a thread) os anexa, como no Slack.
+  useEffect(() => {
+    const area = wrapRef.current?.parentElement;
+    if (!area) return;
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth++;
+      setDropping(true);
+    };
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDropping(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      // A thread fica dentro da conversa? Quem está mais perto recebe.
+      e.stopPropagation();
+      depth = 0;
+      setDropping(false);
+      attachRef.current([...e.dataTransfer!.files]);
+    };
+    area.addEventListener("dragenter", enter);
+    area.addEventListener("dragover", over);
+    area.addEventListener("dragleave", leave);
+    area.addEventListener("drop", drop);
+    return () => {
+      area.removeEventListener("dragenter", enter);
+      area.removeEventListener("dragover", over);
+      area.removeEventListener("dragleave", leave);
+      area.removeEventListener("drop", drop);
+    };
+  }, []);
 
   const closeVoice = () => {
     if (useApp.getState().recording === draftKey) useApp.setState({ recording: null });
@@ -102,10 +177,15 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
 
   const send = async () => {
     const t = encodeMentions(text.trim(), picked.current);
-    if (!t || sending) return;
+    if ((!t && !files.length) || sending) return;
     setSending(true);
     try {
-      await api.send(channel, t, threadTs);
+      if (files.length) {
+        await api.sendFiles(channel, t, files.map((f) => ({ name: f.name, data: base64Of(f.url) })), threadTs);
+        setFiles(() => []);
+      } else {
+        await api.send(channel, t, threadTs);
+      }
       setText("");
       picked.current.clear();
       if (!threadTs) useApp.getState().backToPresent();
@@ -157,8 +237,16 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
     }
   };
 
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = [...e.clipboardData.files];
+    if (!pasted.length) return;
+    // Imagem copiada (print, navegador, gerenciador de arquivos) vira anexo, não texto.
+    e.preventDefault();
+    attach(pasted);
+  };
+
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" ref={wrapRef}>
       {people.length > 0 && (
         <ul className="mention-list" role="listbox" aria-label="Mencionar">
           {people.map((u, i) => (
@@ -172,7 +260,7 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
                 complete(i);
               }}
             >
-              <Avatar id={u.id} name={u.name} url={u.avatar} size={22} /> <b>{u.name}</b> <span>{u.title}</span>
+              <Avatar id={u.id} name={u.name} url={u.avatar} size={22} online={u.is_bot ? undefined : presence[u.id]} /> <b>{u.name}</b> <span>{u.title}</span>
             </li>
           ))}
         </ul>
@@ -182,7 +270,8 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
           <VoiceRecorder channel={channel} threadTs={threadTs} onClose={closeVoice} />
         </div>
       )}
-      <div className={`composer ${thinking ? "thinking" : ""}`} hidden={recording === draftKey}>
+      <div className={`composer ${thinking ? "thinking" : ""} ${dropping ? "dropping" : ""}`} hidden={recording === draftKey}>
+        {dropping && <div className="drop-hint">Solte para anexar</div>}
         <div className="composer-format">
           {FORMATS.map((f) => (
             <button key={f.mark} className="icon-btn" title={f.label} aria-label={f.label} onMouseDown={(e) => e.preventDefault()} onClick={() => wrap(f.mark)}>
@@ -204,8 +293,44 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
+        {files.length > 0 && (
+          <ul className="attachments" aria-label="Anexos">
+            {files.map((f) => (
+              <li key={f.id} className={isImage(f) ? "attachment image" : "attachment"} title={`${f.name} · ${sizeText(f.size)}`}>
+                {isImage(f) ? (
+                  <img src={f.url} alt={f.name} />
+                ) : (
+                  <>
+                    <Icon name="file" size={18} />
+                    <span className="attachment-text">
+                      <b>{f.name}</b>
+                      <span>{sizeText(f.size)}</span>
+                    </span>
+                  </>
+                )}
+                <button className="attachment-remove" disabled={sending} aria-label={`Remover ${f.name}`} title="Remover" onClick={() => setFiles((old) => old.filter((x) => x.id !== f.id))}>
+                  <Icon name="x" size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="composer-actions">
+          <button className="icon-btn" title="Anexar imagem ou arquivo" aria-label="Anexar imagem ou arquivo" onClick={() => chooser.current?.click()}>
+            <Icon name="paperclip" size={17} />
+          </button>
+          <input
+            ref={chooser}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              attach([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
           <button className="icon-btn" title="Emoji" aria-label="Emoji" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())}>
             <Icon name="smile" size={17} />
           </button>
@@ -230,8 +355,8 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
           >
             <Icon name="sparkle" size={14} /> {thinking ? "Escrevendo…" : "Sugerir"}
           </button>
-          <button className="send" onClick={send} disabled={!text.trim() || sending} aria-label="Enviar">
-            <Icon name="send" size={16} />
+          <button className="send" onClick={send} disabled={(!text.trim() && !files.length) || sending} aria-label="Enviar">
+            {sending && files.length ? <span className="spinner" /> : <Icon name="send" size={16} />}
           </button>
         </div>
       </div>
@@ -240,7 +365,7 @@ export function Composer({ channel, placeholder, threadTs }: { channel: string; 
           <span className="typing">{typer} está digitando…</span>
         ) : (
           <span>
-            <b>Enter</b> envia · <b>Shift+Enter</b> quebra a linha
+            <b>Enter</b> envia · <b>Shift+Enter</b> quebra a linha · cole ou arraste imagens para anexar
           </span>
         )}
       </div>

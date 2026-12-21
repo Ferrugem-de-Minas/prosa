@@ -18,6 +18,7 @@ export function ChatView({ c }: { c: ConversationView }) {
   const past = useApp((s) => s.past);
   const starred = useApp((s) => s.sections.some((x) => x.stars && x.channels.includes(c.id)));
   const user = useApp((s) => (c.kind === "direct" ? s.users[c.user] : undefined));
+  const online = useApp((s) => (c.kind === "direct" && !user?.is_bot ? s.presence[c.user] : undefined));
   const placeholder = c.kind === "channel" ? `Mensagem em #${c.name}` : `Mensagem para ${c.name}`;
 
   return (
@@ -26,7 +27,7 @@ export function ChatView({ c }: { c: ConversationView }) {
         <header className="chat-head">
           <div className="chat-title">
             {c.kind === "direct" ? (
-              <Avatar id={c.user} name={c.name} url={user?.avatar} size={28} />
+              <Avatar id={c.user} name={c.name} url={user?.avatar} size={28} online={online} />
             ) : (
               <span className="chat-icon">
                 <Icon name={c.kind === "group" ? "user" : c.is_private ? "lock" : "hash"} size={16} />
@@ -34,7 +35,13 @@ export function ChatView({ c }: { c: ConversationView }) {
             )}
             <div className="chat-title-text">
               <h1>{c.name}</h1>
-              {(c.topic || user?.title) && <p>{c.topic || user?.title}</p>}
+              {(online !== undefined || c.topic || user?.title) && (
+                <p>
+                  {online !== undefined && <span className={`chat-presence ${online ? "on" : ""}`}>{online ? "Ativo agora" : "Ausente"}</span>}
+                  {online !== undefined && (c.topic || user?.title) && " · "}
+                  {c.topic || user?.title}
+                </p>
+              )}
             </div>
           </div>
           <div className="chat-tools">

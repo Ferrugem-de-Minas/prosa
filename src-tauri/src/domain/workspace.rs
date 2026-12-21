@@ -47,7 +47,12 @@ pub struct Workspace {
     last_ts: HashMap<String, String>,
     /// Conversa aberta na tela: chega mensagem nela e não conta como não lida.
     pub open: Option<String>,
+    /// Quem está ativo (online) agora, pelo que o tempo real contou.
+    active: HashMap<String, bool>,
 }
+
+/// O Slack limita quantas pessoas dá para acompanhar por conexão.
+pub const PRESENCE_LIMIT: usize = 500;
 
 const KEEP: usize = 300;
 
@@ -58,6 +63,31 @@ impl Workspace {
 
     pub fn set_users(&mut self, users: Vec<User>) {
         self.users = users.into_iter().map(|u| (u.id.clone(), u)).collect();
+    }
+
+    /// De quem acompanhar a presença: primeiro as pessoas das diretas, depois o resto do workspace.
+    pub fn presence_ids(&self) -> Vec<String> {
+        let person = |id: &str| id != self.me && self.users.get(id).is_some_and(|u| !u.deleted && !u.is_bot);
+        let mut out: Vec<String> =
+            self.conversations.values().filter(|c| c.is_im && person(&c.user)).map(|c| c.user.clone()).collect();
+        out.sort();
+        out.dedup();
+        let mut rest: Vec<String> = self.users.keys().filter(|id| person(id) && !out.contains(id)).cloned().collect();
+        rest.sort();
+        out.extend(rest);
+        out.truncate(PRESENCE_LIMIT);
+        out
+    }
+
+    pub fn set_presence(&mut self, users: &[String], active: bool) {
+        for u in users {
+            self.active.insert(u.clone(), active);
+        }
+    }
+
+    /// Pessoa -> ativa agora. Quem não aparece ainda não foi informado.
+    pub fn presence(&self) -> HashMap<String, bool> {
+        self.active.clone()
     }
 
     pub fn set_groups(&mut self, groups: Vec<Group>) {
@@ -357,6 +387,22 @@ mod tests {
         let d = w.view_of("D1", &|_| false).unwrap();
         assert_eq!((d.unread, d.mentions), (4, 4));
         assert_eq!(w.unknown_users(&[m("U9", "1", "a"), m("U2", "2", "b"), m("U9", "3", "c")]), ["U9"]);
+    }
+
+    #[test]
+    fn presenca_de_quem_importa() {
+        let mut w = ws();
+        w.add_users(vec![
+            User { id: "U3".into(), name: "bia".into(), ..Default::default() },
+            User { id: "B1".into(), name: "robo".into(), is_bot: true, ..Default::default() },
+            User { id: "U4".into(), name: "saiu".into(), deleted: true, ..Default::default() },
+        ]);
+        assert_eq!(w.presence_ids(), ["U2", "U3"], "diretas primeiro; sem você, robôs nem contas apagadas");
+        assert!(w.presence().is_empty());
+        w.set_presence(&["U2".into()], true);
+        w.set_presence(&["U3".into()], false);
+        assert_eq!(w.presence().get("U2"), Some(&true));
+        assert_eq!(w.presence().get("U3"), Some(&false));
     }
 
     #[test]
