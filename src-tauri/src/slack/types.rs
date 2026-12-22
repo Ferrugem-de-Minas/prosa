@@ -292,6 +292,10 @@ pub struct File {
     pub thumb_360: String,
     pub thumb_360_w: u32,
     pub thumb_360_h: u32,
+    /// Só existe quando a imagem original é maior que isso.
+    pub thumb_1024: String,
+    /// Tamanho do original, em bytes.
+    pub size: u64,
     pub url_private: String,
     /// "slack_audio" nas mensagens de voz gravadas no Slack.
     #[serde(deserialize_with = "loose")]

@@ -1,12 +1,12 @@
 /** O que cada ferramenta do MCP faz. Usa a mesma api e a mesma store das telas. */
 import { api } from "../api/commands";
-import type { ConversationView, Message, SettingsView, UserView } from "../api/types";
+import type { ConversationView, Message, SettingsView, SlackFile, UserView } from "../api/types";
 import { encodeMentions } from "../lib/compose";
 import { emoji, emojiImage, searchEmoji } from "../lib/emoji";
 import { unescape } from "../lib/mrkdwn";
 import { plain, searchConversations, searchPeople } from "../lib/search";
 import { useApp } from "../state/store";
-import { find, hideText, restore, show, undoLast, type Args, type Call, type Handler } from "./bridge";
+import { find, hideText, message, restore, show, undoLast, type Args, type Call, type Handler } from "./bridge";
 
 const st = () => useApp.getState();
 const people = () => Object.values(st().users);
@@ -80,6 +80,17 @@ function messageText(m: Message): string {
   return `${m.ts} ${when(m.ts)} ${m.user ? userName(m.user) : m.username || "app"}: ${readable(m.text || m.block_text)}${m.edited ? " (edited)" : ""}${extra.map((x) => `\n  ${x}`).join("")}`;
 }
 
+/** Os formatos que o Claude abre; dos outros vai a miniatura, que o Slack faz em PNG ou JPEG. */
+const VIEWABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+/** Bytes de originais numa resposta, divididos entre as imagens. O que passa da sua parte vai reduzido. */
+const ORIGINALS = 3_500_000;
+
+/** O endereço da imagem que vai para o Claude: o original se couber, senão a maior miniatura. */
+function imageUrl(f: SlackFile, room: number): string {
+  const original = VIEWABLE.includes(f.mimetype) && f.size > 0 && f.size <= room ? f.url_private : "";
+  return original || f.thumb_1024 || f.thumb_360;
+}
+
 /** Troca "@Nome" pelo código de quem existe; avisa dos que não achou só pela tela de confirmação. */
 function encode(text: string): string {
   const names = new Map<string, string>();
@@ -146,6 +157,37 @@ export const handlers: Record<string, Handler> = {
   read_thread: async (a) => {
     const c = await conversationOf(a.conversation);
     return (await api.thread(c.id, a.message)).map(messageText).join("\n") || "There are no messages.";
+  },
+
+  view_message: async (a, call) => {
+    const c = await conversationOf(a.conversation);
+    // Vale também para uma resposta de thread: o Slack devolve a mensagem desse ts.
+    const m = (await api.thread(c.id, a.message)).find((x) => x.ts === a.message);
+    if (!m) throw new Error(`there is no message ${a.message} in "${c.name}"`);
+    const files = m.files.filter((f) => f.mimetype.startsWith("image/"));
+    const loaded = await Promise.all(
+      files.map(async (f) => {
+        const name = f.title || f.name;
+        const url = imageUrl(f, ORIGINALS / files.length);
+        if (!url) return { note: `[image not shown: ${name}: Slack has no preview of it]` };
+        try {
+          const data = await api.fileImage(url);
+          const comma = data.indexOf(",");
+          const image = { data: data.slice(comma + 1), mimeType: data.slice("data:".length, comma).split(";")[0] };
+          return { image, note: `${name}${url === f.url_private ? "" : " (reduced)"}` };
+        } catch (e) {
+          return { note: `[image not shown: ${name}: ${hideText(message(e))}]` };
+        }
+      }),
+    );
+    // Na ordem da mensagem, para cada nome bater com a sua imagem.
+    let n = 0;
+    const notes = loaded.map(({ image, note }) => {
+      if (!image) return note;
+      call.image(image);
+      return `[image ${++n}: ${note}]`;
+    });
+    return [`${c.name} (${c.id})`, messageText(m), ...notes].join("\n");
   },
 
   search_messages: async (a) => {

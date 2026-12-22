@@ -65,7 +65,7 @@
   },
   {
     "name": "read_messages",
-    "description": "Reads the messages of a conversation, oldest first. It does not mark them as read.",
+    "description": "Reads the messages of a conversation, oldest first. It does not mark them as read. Images come as [file: …]: use view_message to see them.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -95,7 +95,7 @@
   },
   {
     "name": "read_thread",
-    "description": "Reads the replies of a message.",
+    "description": "Reads the replies of a message. Images come as [file: …]: use view_message to see them.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -106,6 +106,33 @@
         "message": {
           "type": "string",
           "description": "The ts of the message that started the thread."
+        }
+      },
+      "required": [
+        "conversation",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "view_message",
+    "description": "Shows one message with the images attached to it, so that you can see them. Works for replies in threads too. Large images come reduced; other files come only as a link. It does not mark anything as read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "message": {
+          "type": "string",
+          "description": "The ts of the message."
         }
       },
       "required": [

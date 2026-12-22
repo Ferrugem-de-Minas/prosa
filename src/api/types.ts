@@ -93,6 +93,8 @@ export interface SlackFile {
   thumb_360: string;
   thumb_360_w: number;
   thumb_360_h: number;
+  thumb_1024: string;
+  size: number;
   url_private: string;
   subtype: string;
 }
