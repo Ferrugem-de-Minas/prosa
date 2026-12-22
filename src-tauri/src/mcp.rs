@@ -78,12 +78,18 @@ fn answer(msg: &Value) -> Result<Option<Value>, Value> {
     Ok(Some(json!({ "jsonrpc": "2.0", "id": id, "result": result })))
 }
 
-fn tool_result(id: &Value, ok: bool, text: &str) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }], "isError": !ok } })
+/// A resposta do app (`ok`, `text` e, se houver, `images`) no formato do MCP.
+fn tool_result(id: &Value, reply: &Value) -> Value {
+    let mut content = vec![json!({ "type": "text", "text": reply["text"].as_str().unwrap_or_default() })];
+    for image in reply["images"].as_array().into_iter().flatten() {
+        content.push(json!({ "type": "image", "data": image["data"], "mimeType": image["mimeType"] }));
+    }
+    json!({ "jsonrpc": "2.0", "id": id, "result": { "content": content, "isError": reply["ok"] != true } })
 }
 
 #[cfg(not(unix))]
 mod platform {
+    use super::Value;
     pub fn stdio() {
         eprintln!("{}", "The Prosa MCP only works on Linux and macOS.");
         std::process::exit(1);
@@ -95,7 +101,7 @@ mod platform {
     #[tauri::command]
     pub fn mcp_ready(_ready: bool) {}
     #[tauri::command]
-    pub fn mcp_reply(_id: String, _ok: bool, _text: String) {}
+    pub fn mcp_reply(_id: String, _ok: bool, _text: String, _images: Vec<Value>) {}
 }
 
 #[cfg(unix)]
@@ -158,8 +164,8 @@ mod platform {
                         calls.insert(
                             id.to_string(),
                             tokio::spawn(async move {
-                                let (ok, text) = forward(&socket, &call).await.unwrap_or_else(|e| (false, e));
-                                let _ = tx.send(tool_result(&id, ok, &text));
+                                let reply = forward(&socket, &call).await.unwrap_or_else(|e| json!({ "ok": false, "text": e }));
+                                let _ = tx.send(tool_result(&id, &reply));
                             }),
                         );
                     }
@@ -169,14 +175,13 @@ mod platform {
         tokio::select! { _ = writer => {}, _ = reader => {} }
     }
 
-    async fn forward(socket: &Path, call: &Value) -> Result<(bool, String), String> {
+    async fn forward(socket: &Path, call: &Value) -> Result<Value, String> {
         let mut stream = UnixStream::connect(socket).await.map_err(|_| CLOSED.to_string())?;
         let lost = |_| "Prosa closed before replying. Check in the app whether the action was done.".to_string();
         stream.write_all(format!("{call}\n").as_bytes()).await.map_err(lost)?;
         let mut reply = String::new();
         BufReader::new(stream).read_line(&mut reply).await.map_err(lost)?;
-        let v: Value = serde_json::from_str(&reply).map_err(|_| "Prosa closed before replying. Check in the app whether the action was done.")?;
-        Ok((v["ok"] == true, v["text"].as_str().unwrap_or_default().to_string()))
+        serde_json::from_str(&reply).map_err(|_| "Prosa closed before replying. Check in the app whether the action was done.".to_string())
     }
 
     // ---------- o app ----------
@@ -268,9 +273,9 @@ mod platform {
     }
 
     #[tauri::command]
-    pub fn mcp_reply(state: State<'_, McpState>, id: String, ok: bool, text: String) {
+    pub fn mcp_reply(state: State<'_, McpState>, id: String, ok: bool, text: String, images: Vec<Value>) {
         if let Some(tx) = state.waiting.lock().unwrap().remove(&id) {
-            let _ = tx.send(json!({ "ok": ok, "text": text }));
+            let _ = tx.send(json!({ "ok": ok, "text": text, "images": images }));
         }
     }
 }
@@ -316,10 +321,11 @@ mod tests {
             let mut line = String::new();
             stream.read_line(&mut line).await.unwrap();
             assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["tool"], "anything");
-            stream.write_all(b"{\"ok\":true,\"text\":\"fine\"}\n").await.unwrap();
+            stream.write_all(b"{\"ok\":true,\"text\":\"fine\",\"images\":[{\"data\":\"UE5H\",\"mimeType\":\"image/png\"}]}\n").await.unwrap();
         });
         let open = ask(call).await;
         assert!(open["id"] == "a" && open["result"]["isError"] == false && open["result"]["content"][0]["text"] == "fine");
+        assert_eq!(open["result"]["content"][1], json!({"type":"image","data":"UE5H","mimeType":"image/png"}));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

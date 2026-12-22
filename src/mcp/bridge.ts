@@ -25,6 +25,12 @@ export interface Question {
   answer: (values: Record<string, string> | null) => void;
 }
 
+/** Imagem que vai junto com o texto da resposta, em base64. */
+export interface Image {
+  data: string;
+  mimeType: string;
+}
+
 export interface Call {
   cancelled: () => boolean;
   /** Chamado quando quem pediu desiste no meio. */
@@ -35,6 +41,8 @@ export interface Call {
   ask: (title: string, items: string[], yes: string, fields: Field[]) => Promise<Record<string, string>>;
   /** Anota o que foi feito. `undo` devolve false quando o item mudou depois e ficou como está. */
   done: (label: string, undo?: () => Promise<boolean>) => void;
+  /** Junta uma imagem à resposta. */
+  image: (image: Image) => void;
 }
 
 export type Handler = (args: Args, call: Call) => Promise<string>;
@@ -281,7 +289,7 @@ export async function run(handlers: Record<string, Handler>, name: string, args:
 /** Chama a atenção para a janela enquanto houver algo para a pessoa responder. */
 export const attention = (on: boolean) => invoke("mcp_attention", { on }).catch(() => {});
 
-function callFor(id: string, stops: Map<string, Set<() => void>>): Call {
+function callFor(id: string, stops: Map<string, Set<() => void>>, images: Image[]): Call {
   const cancelled = () => !stops.has(id);
   const ask: Call["ask"] = (title, items, yes, fields) =>
     new Promise((resolve, reject) => {
@@ -312,6 +320,7 @@ function callFor(id: string, stops: Map<string, Set<() => void>>): Call {
     ask,
     confirm: async (title, items, yes) => void (await ask(title, items, yes, [])),
     done: (label, undo) => record({ label, undo }),
+    image: (image) => void images.push(image),
   };
 }
 
@@ -327,10 +336,11 @@ export function startMcp(handlers: Record<string, Handler>): () => void {
   const listeners = Promise.all([
     listen<{ id: string; tool: string; args: Args | null }>("mcp-call", ({ payload: { id, tool, args } }) => {
       stops.set(id, new Set());
-      run(handlers, tool, args, callFor(id, stops))
+      const images: Image[] = [];
+      run(handlers, tool, args, callFor(id, stops, images))
         .then(
-          (text) => ({ ok: true, text }),
-          (e) => ({ ok: false, text: hideText(message(e)) }),
+          (text) => ({ ok: true, text, images }),
+          (e) => ({ ok: false, text: hideText(message(e)), images: [] }),
         )
         .then((reply) => invoke("mcp_reply", { id, ...reply }))
         .finally(() => stops.delete(id));
@@ -348,13 +358,14 @@ export function startMcp(handlers: Record<string, Handler>): () => void {
 }
 
 /** Para os testes: responde às perguntas com `answer` e junta o que foi feito. */
-export function testCall(answer: (q: { title: string; items: string[]; fields: Field[] }) => Record<string, string> | null = () => ({})): Call & { asked: string[] } {
+export function testCall(answer: (q: { title: string; items: string[]; fields: Field[] }) => Record<string, string> | null = () => ({})): Call & { asked: string[]; images: Image[] } {
   const asked: string[] = [];
+  const images: Image[] = [];
   const ask: Call["ask"] = async (title, items, _yes, fields) => {
     asked.push([title, ...items].join("\n"));
     const values = answer({ title, items, fields });
     if (!values) throw new Error(DECLINED);
     return values;
   };
-  return { asked, cancelled: () => false, onCancel: () => {}, ask, confirm: async (t, i, y) => void (await ask(t, i, y, [])), done: (label, undo) => record({ label, undo }) };
+  return { asked, images, cancelled: () => false, onCancel: () => {}, ask, confirm: async (t, i, y) => void (await ask(t, i, y, [])), done: (label, undo) => record({ label, undo }), image: (image) => void images.push(image) };
 }

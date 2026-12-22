@@ -3,13 +3,18 @@ import source from "./handle.ts?raw";
 import tools from "./tools.json";
 
 // Um Slack de mentira, com o que os comandos do Rust fariam.
-const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[], inbox: [] as any[], conversations: [] as any[] }));
+const db = vi.hoisted(() => ({ calls: [] as any[], rule: {} as any, settings: {} as any, history: [] as any[], images: {} as Record<string, string>, inbox: [] as any[], conversations: [] as any[] }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, a: any) => {
     db.calls.push([cmd, a]);
     switch (cmd) {
       case "older_messages": return { messages: db.history, has_more: true };
+      case "thread": return db.history;
+      case "file_image": {
+        if (!db.images[a.url]) throw "este arquivo não dá para mostrar aqui";
+        return db.images[a.url];
+      }
       case "send_message": return { ts: "9.0", user: "U1", text: a.text, thread_ts: "", files: [], reactions: [], attachments: [], reply_count: 0 };
       case "open_direct": return { id: "D9", name: "Bruno Lima", kind: "direct", user: a.user, unread: 0, mentions: 0, last_ts: "", topic: "", is_private: true, auto: false };
       case "get_rule": return { ...db.rule };
@@ -42,6 +47,7 @@ beforeEach(() => {
   db.calls = [];
   db.rule = { enabled: false, instructions: "" };
   db.history = [];
+  db.images = {};
   db.inbox = [];
   db.settings = { close_to_tray: true, start_minimized: false, notifications: true, launch_at_login: false, has_claude_key: false, ai: { engine: "subscription", model: "m", paused: false, persona: "", signature_on: true, signature: "s", delay_secs: 20, max_per_hour: 20, max_in_a_row: 4, channels_only_mentions: true } };
   history.set([]);
@@ -57,7 +63,7 @@ beforeEach(() => {
 it("toda ferramenta descrita existe, e toda ação da api tem ferramenta", () => {
   expect(Object.keys(handlers).sort()).toEqual(tools.map((t) => t.name).sort());
   // Passam pela store, ou só servem para desenhar a tela.
-  const elsewhere = ["users", "groups", "presence", "open", "emoji", "fileImage", "fileAudio", "sections", "setStar", "close", "readInbox"];
+  const elsewhere = ["users", "groups", "presence", "open", "emoji", "fileAudio", "sections", "setStar", "close", "readInbox"];
   expect(Object.keys(api).filter((m) => !new RegExp(`api\\.${m}\\b`).test(source) && !elsewhere.includes(m))).toEqual([]);
 });
 
@@ -101,6 +107,29 @@ it("ler não marca como lida, mostra nomes e esconde segredos", async () => {
   const out = await go("read_messages", { conversation: "geral" });
   expect(out).toContain("Bruno Lima: oi @Ana Souza, veja o link (https://x.example.com) & a senha: ‹hidden›");
   expect(called("mark_read").length + called("open_conversation").length).toBe(0);
+});
+
+it("ver a mensagem traz o texto e as imagens, e avisa das que não vieram", async () => {
+  const file = (name: string, extra = {}) => ({ id: name, name, title: "", mimetype: "image/png", permalink: `https://x/${name}`, url_private: `full/${name}`, thumb_360: `360/${name}`, thumb_1024: "", size: 1000, subtype: "", ...extra });
+  db.history = [
+    message("a thread", { ts: "1.0", files: [file("outra.png")] }),
+    message("olha <@U1>", { ts: "2.0", files: [file("quebrada.png"), file("tela.png"), file("nota.pdf", { mimetype: "application/pdf" }), file("grande.png", { size: 9e6, thumb_1024: "1024/grande.png" }), file("foto.heic", { mimetype: "image/heic" })] }),
+  ];
+  db.images = { "full/tela.png": "data:image/png;base64,VEVMQQ==", "1024/grande.png": "data:image/jpeg;charset=x;base64,R1JBTkRF", "360/foto.heic": "data:image/jpeg;base64,Rk9UTw==" };
+  const call = testCall();
+  const out = await go("view_message", { conversation: "geral", message: "2.0" }, call);
+  expect(out).toContain("Bruno Lima: olha @Ana Souza");
+  expect(out).not.toContain("a thread");
+  expect(out).toContain("[file: nota.pdf");
+  expect(out).toContain("[image not shown: quebrada.png: este arquivo");
+  expect(out).toContain("[image 1: tela.png]\n[image 2: grande.png (reduced)]\n[image 3: foto.heic (reduced)]");
+  expect(call.images).toEqual([
+    { data: "VEVMQQ==", mimeType: "image/png" },
+    { data: "R1JBTkRF", mimeType: "image/jpeg" },
+    { data: "Rk9UTw==", mimeType: "image/jpeg" },
+  ]);
+  expect(called("mark_read").length + called("open_conversation").length).toBe(0);
+  await expect(go("view_message", { conversation: "geral", message: "3.0" })).rejects.toThrow("no message 3.0");
 });
 
 it("só abre conversa nova com alguém na hora de enviar", async () => {

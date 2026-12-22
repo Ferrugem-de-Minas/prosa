@@ -106,6 +106,8 @@ só pedir: "veja o que o time combinou hoje sobre o deploy e escreva uma respost
   e preferências.
 - **Espera a sua confirmação na janela do Prosa:** enviar mensagens, arquivos e áudios, reagir, entrar numa huddle, ligar respostas
   automáticas e sair da conta. Ela mostra o texto final e a conversa.
+- **O Claude vê as imagens das mensagens:** peça "veja o print que o Bruno mandou". As muito grandes vão reduzidas; dos
+  outros arquivos vai só o link.
 - **Ler não marca como lida.** Só abrir a conversa ou pedir para marcar faz isso.
 - **Tokens e chaves são digitados na janela do app**, nunca na conversa.
 - O botão **Claude** mostra o que foi feito, com **Desfazer** para o pedido inteiro. O que você mudou depois fica
