@@ -6,10 +6,12 @@ import { Emoji, EmojiPicker } from "../components/Emoji";
 import { FileAudio, isAudio } from "../components/FileAudio";
 import { FileImage, FileLink } from "../components/FileImage";
 import { Icon } from "../components/Icon";
+import { canDelete, canEdit } from "../lib/compose";
 import { dayLabel, sameDay, time } from "../lib/format";
 import { parse, render, type Names } from "../lib/mrkdwn";
 import { useApp } from "../state/store";
 import { HuddleCard } from "./Huddle";
+import { DeleteMessage, MessageEditor } from "./MessageEdit";
 
 const SYSTEM = new Set(["channel_join", "channel_leave", "channel_topic", "channel_purpose", "channel_name", "group_join", "group_leave"]);
 const QUICK = ["+1", "white_check_mark", "eyes"];
@@ -49,6 +51,8 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
   const before = useRef({ first: "", height: 0 });
   const [away, setAway] = useState(false);
   const [picker, setPicker] = useState<{ ts: string; at: DOMRect } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Message | null>(null);
   const names = useNames();
   const users = useApp((s) => s.users);
   const me = useApp((s) => s.overview?.session?.user_id);
@@ -100,6 +104,7 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
     }
   };
   const closePicker = useCallback(() => setPicker(null), []);
+  const closeDelete = useCallback(() => setDeleting(null), []);
 
   return (
     <div className="messages-wrap">
@@ -170,7 +175,8 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
                           <span className="msg-time">{time(m.ts)}</span>
                         </header>
                       )}
-                      {(text.trim() || !m.room) && (
+                      {editing === m.ts && <MessageEditor channel={channel} message={m} onClose={() => setEditing(null)} />}
+                      {editing !== m.ts && (text.trim() || !m.room) && (
                         <div className="msg-text">
                           {render(parse(text), names)}
                           {m.edited && <span className="edited"> (editado)</span>}
@@ -221,6 +227,16 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
                           <Icon name="thread" size={16} />
                         </button>
                       )}
+                      {canEdit(m, me) && (
+                        <button className="icon-btn" title="Editar" aria-label="Editar mensagem" onClick={() => setEditing(m.ts)}>
+                          <Icon name="edit" size={16} />
+                        </button>
+                      )}
+                      {canDelete(m, me) && (
+                        <button className="icon-btn" title="Apagar" aria-label="Apagar mensagem" onClick={() => setDeleting(m)}>
+                          <Icon name="trash" size={16} />
+                        </button>
+                      )}
                     </div>
                   </article>
                 )}
@@ -235,6 +251,7 @@ export function MessageList({ messages, channel, inThread = false, hasMore = fal
           <Icon name="arrowDown" size={14} /> Mais recentes
         </button>
       )}
+      {deleting && <DeleteMessage channel={channel} message={deleting} onClose={closeDelete} />}
       {picker && (
         <EmojiPicker
           anchor={picker.at}

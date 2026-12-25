@@ -18,6 +18,7 @@ Você entra com a sua conta, conversa normalmente e, em cada conversa, pode liga
 - **Slack completo para o dia a dia:**
   - canais, mensagens diretas e grupos;
   - histórico inteiro: role para cima e as mensagens antigas vão chegando;
+  - editar e apagar as suas mensagens (as que têm arquivo só dá para apagar);
   - threads, reações, imagens na conversa, outros arquivos (abrem no navegador) e menções com `@`;
   - cartões de apps (Jira, GitHub, CI) e emojis próprios do workspace;
   - formatação do Slack (negrito, código, citações, links, emoji);

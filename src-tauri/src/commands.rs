@@ -366,6 +366,19 @@ pub async fn send_message(st: State<'_, AppState>, id: String, text: String, thr
 }
 
 #[tauri::command]
+pub async fn edit_message(st: State<'_, AppState>, id: String, ts: String, text: String) -> R<()> {
+    if text.trim().is_empty() {
+        return Err("Mensagem vazia.".into());
+    }
+    Ok(api(&st)?.update(&id, &ts, &text).await?)
+}
+
+#[tauri::command]
+pub async fn delete_message(st: State<'_, AppState>, id: String, ts: String) -> R<()> {
+    Ok(api(&st)?.delete(&id, &ts).await?)
+}
+
+#[tauri::command]
 pub async fn react(st: State<'_, AppState>, id: String, ts: String, name: String, add: bool) -> R<()> {
     Ok(api(&st)?.react(&id, &ts, &name, add).await?)
 }

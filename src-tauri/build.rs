@@ -31,6 +31,8 @@ fn main() {
         "audio_send",
         "send_files",
         "send_message",
+        "edit_message",
+        "delete_message",
         "react",
         "get_rule",
         "set_rule",

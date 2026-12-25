@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         if (!db.images[a.url]) throw "este arquivo não dá para mostrar aqui";
         return db.images[a.url];
       }
+      case "messages_around": return { messages: db.history, has_more: false };
       case "send_message": return { ts: "9.0", user: "U1", text: a.text, thread_ts: "", files: [], reactions: [], attachments: [], reply_count: 0 };
       case "open_direct": return { id: "D9", name: "Bruno Lima", kind: "direct", user: a.user, unread: 0, mentions: 0, last_ts: "", topic: "", is_private: true, auto: false };
       case "get_rule": return { ...db.rule };
@@ -197,4 +198,33 @@ it("quem está chamando aparece no status, e ignorar só esconde o aviso", async
   expect(await go("ignore_call")).toBe("no one is calling");
   await go("edit_settings", { ring: false, raise_on_call: true });
   expect(db.settings).toMatchObject({ ring: false, raise_on_call: true, notifications: true });
+});
+
+it("editar mostra antes e depois, só vale para as suas, e dá para desfazer", async () => {
+  db.history = [message("oi <@U2>", { user: "U1", ts: "1.0" }), message("dele", { ts: "2.0" }), message("com foto", { user: "U1", ts: "3.0", files: [{ id: "F1", name: "a.png", title: "a.png" }] })];
+  const args = { conversation: "geral", message: "1.0", text: "olá @Bruno Lima" };
+  await expect(go("edit_message", args, testCall(() => null))).rejects.toThrow(DECLINED);
+  expect(called("edit_message")).toEqual([]);
+  await expect(go("edit_message", { ...args, message: "2.0" })).rejects.toThrow("own messages");
+  await expect(go("edit_message", { ...args, message: "3.0" })).rejects.toThrow("files");
+  await expect(go("edit_message", { ...args, message: "8.0" })).rejects.toThrow("not found");
+  const call = testCall();
+  await go("edit_message", args, call);
+  expect(call.asked[0]).toContain("Antes: oi @Bruno Lima");
+  expect(call.asked[0]).toContain("Depois: olá @Bruno Lima");
+  await go("undo");
+  expect(called("edit_message").map((x) => x.text)).toEqual(["olá <@U2>", "oi <@U2>"]);
+});
+
+it("apagar mostra a mensagem, pede confirmação e tira da tela", async () => {
+  db.history = [message("engano", { user: "U1", ts: "1.0" }), message("dele", { ts: "2.0" })];
+  useApp.setState({ selectedId: "C1", messages: [...db.history] });
+  await expect(go("delete_message", { conversation: "geral", message: "1.0" }, testCall(() => null))).rejects.toThrow(DECLINED);
+  await expect(go("delete_message", { conversation: "geral", message: "2.0" })).rejects.toThrow("own messages");
+  expect(called("delete_message")).toEqual([]);
+  const call = testCall();
+  await go("delete_message", { conversation: "geral", message: "1.0" }, call);
+  expect(call.asked[0]).toContain("engano");
+  expect(called("delete_message")).toEqual([{ id: "C1", ts: "1.0" }]);
+  expect(useApp.getState().messages.map((m) => m.ts)).toEqual(["2.0"]);
 });

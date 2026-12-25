@@ -1,7 +1,7 @@
 /** O que cada ferramenta do MCP faz. Usa a mesma api e a mesma store das telas. */
 import { api } from "../api/commands";
 import type { ConversationView, Message, SettingsView, SlackFile, UserView } from "../api/types";
-import { encodeMentions } from "../lib/compose";
+import { canDelete, canEdit, encodeMentions } from "../lib/compose";
 import { emoji, emojiImage, searchEmoji } from "../lib/emoji";
 import { unescape } from "../lib/mrkdwn";
 import { plain, searchConversations, searchPeople } from "../lib/search";
@@ -106,6 +106,15 @@ function ringingText() {
   const r = st().ringing;
   if (!r) return undefined;
   return `${userName(r.from)} is calling you${r.conversation ? ` in "${r.conversation}"` : ""} (conversation ${r.channel}); join_huddle joins, ignore_call hides the alert`;
+}
+
+/** Uma mensagem sua, como está agora no Slack. */
+async function mine(channel: string, ts: string, thread?: string): Promise<Message> {
+  const list = thread ? await api.thread(channel, thread) : (await api.around(channel, ts)).messages;
+  const m = list.find((x) => x.ts === ts);
+  if (!m) throw new Error(`message ${ts} not found${thread ? "" : '; for a reply, give its "thread"'}`);
+  if (!canDelete(m, st().overview?.session?.user_id)) throw new Error("only the user's own messages can be changed");
+  return m;
 }
 
 const THREAD = (thread?: string) => (thread ? [`Na conversa da mensagem das ${when(thread).slice(11)}`] : []);
@@ -249,6 +258,39 @@ export const handlers: Record<string, Handler> = {
     if (sent.ts) st().onMessage(c.id, sent);
     call.done(`Enviada para "${c.name}": ${a.text.trim().slice(0, 120)}`);
     return `sent to "${c.name}", ts ${sent.ts}`;
+  },
+
+  edit_message: async (a, call) => {
+    const c = await conversationOf(a.conversation);
+    const m = await mine(c.id, a.message, a.thread);
+    if (!canEdit(m, st().overview?.session?.user_id)) throw new Error("this message can't be edited: it has files or no text");
+    const text = encode(a.text.trim());
+    if (!text) throw new Error("the message is empty; use delete_message to delete it");
+    const mentioned = [...new Set([...text.matchAll(/<@(\w+)>/g)].map((x) => userName(x[1])))];
+    await call.confirm(
+      `Editar a mensagem em "${c.name}"?`,
+      [`Antes: ${readable(m.text)}`, `Depois: ${a.text.trim()}`, ...(mentioned.length ? [`Menciona: ${mentioned.join(", ")}`] : [])],
+      "Editar",
+    );
+    const put = async (value: string) => {
+      await api.editMessage(c.id, m.ts, value);
+      st().onChanged(c.id, { ...m, text: value, block_text: "", edited: { ts: m.ts } });
+      return true;
+    };
+    await put(text);
+    call.done(`Mensagem editada em "${c.name}": ${a.text.trim().slice(0, 120)}`, () => put(unescape(m.text)));
+    return "edited";
+  },
+
+  delete_message: async (a, call) => {
+    const c = await conversationOf(a.conversation);
+    const m = await mine(c.id, a.message, a.thread);
+    const what = readable(m.text) || m.files.map((f) => f.title || f.name).join(", ");
+    await call.confirm(`Apagar a mensagem em "${c.name}"?`, [what, "Ela some para todos da conversa, e não dá para desfazer."], "Apagar");
+    await api.deleteMessage(c.id, m.ts);
+    st().onDeleted(c.id, m.ts);
+    call.done(`Mensagem apagada em "${c.name}": ${what.slice(0, 120)}`);
+    return "deleted";
   },
 
   send_files: async (a, call) => {

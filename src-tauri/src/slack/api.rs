@@ -39,6 +39,10 @@ impl std::fmt::Display for ApiError {
         match self {
             ApiError::SignedOut(c) => write!(f, "A sessão do Slack terminou ({c}). Entre de novo."),
             ApiError::RateLimited(s) => write!(f, "O Slack pediu para esperar {s}s."),
+            ApiError::Slack(c) if c == "edit_window_closed" => write!(f, "O workspace não deixa mais editar esta mensagem."),
+            ApiError::Slack(c) if c == "cant_update_message" => write!(f, "O Slack não deixa você editar esta mensagem."),
+            ApiError::Slack(c) if c == "cant_delete_message" => write!(f, "O Slack não deixa você apagar esta mensagem."),
+            ApiError::Slack(c) if c == "message_not_found" => write!(f, "Esta mensagem não existe mais."),
             ApiError::Slack(c) => write!(f, "O Slack recusou: {c}"),
             ApiError::Transport(e) => write!(f, "Sem conexão com o Slack: {e}"),
             ApiError::Shape(e) => write!(f, "Resposta inesperada do Slack: {e}"),
@@ -446,6 +450,17 @@ impl SlackApi {
         }
         let r: R = self.get("chat.postMessage", &p).await?;
         Ok(r.message)
+    }
+
+    /// Troca o texto de uma mensagem do usuário. Os blocos antigos saem junto: o Slack só os mantém sem `text`.
+    pub async fn update(&self, channel: &str, ts: &str, text: &str) -> Result<(), ApiError> {
+        self.call("chat.update", &[("channel", channel.into()), ("ts", ts.into()), ("text", text.into()), ("link_names", "true".into())])
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn delete(&self, channel: &str, ts: &str) -> Result<(), ApiError> {
+        self.call("chat.delete", &[("channel", channel.into()), ("ts", ts.into())]).await.map(|_| ())
     }
 
     pub async fn mark(&self, channel: &str, ts: &str) -> Result<(), ApiError> {

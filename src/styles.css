@@ -1189,6 +1189,24 @@ input[type="checkbox"] {
   display: flex;
 }
 
+.msg-edit textarea {
+  min-height: 40px;
+  font-family: inherit;
+  font-size: 13.5px;
+  resize: none;
+}
+.msg-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+.msg-delete {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Campo de mensagem */
 .composer-wrap {
   position: relative;

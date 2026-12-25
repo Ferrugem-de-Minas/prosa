@@ -203,6 +203,8 @@ pub fn run() {
             commands::audio_send,
             commands::send_files,
             commands::send_message,
+            commands::edit_message,
+            commands::delete_message,
             commands::react,
             commands::get_rule,
             commands::set_rule,

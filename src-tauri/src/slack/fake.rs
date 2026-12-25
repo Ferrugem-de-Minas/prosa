@@ -58,6 +58,8 @@ async fn serve_http(listener: TcpListener, ws_port: u16, seen: Arc<Mutex<Seen>>)
                     "auth.test" => r#"{"ok":true,"url":"https://acme.slack.com/","team":"Acme","user":"rafa","team_id":"T1","user_id":"U1"}"#.into(),
                     "conversations.history" => r#"{"ok":true,"messages":[{"ts":"2.0","user":"U2","text":"segunda"},{"ts":"1.0","user":"U1","text":"primeira"}]}"#.into(),
                     "chat.postMessage" => r#"{"ok":true,"channel":"D1","ts":"3.0","message":{"ts":"3.0","user":"U1","text":"enviada"}}"#.into(),
+                    "chat.update" if body.contains("ts=9.0") => r#"{"ok":false,"error":"edit_window_closed"}"#.into(),
+                    "chat.update" | "chat.delete" => r#"{"ok":true,"channel":"D1","ts":"3.0"}"#.into(),
                     "rtm.connect" => format!(r#"{{"ok":true,"url":"ws://127.0.0.1:{ws_port}/ws"}}"#),
                     "files.getUploadURLExternal" => format!(r#"{{"ok":true,"file_id":"F9","upload_url":"http://{host}/upload/F9"}}"#),
                     "files.completeUploadExternal" => r#"{"ok":true,"files":[{"id":"F9"}]}"#.into(),
@@ -136,6 +138,18 @@ async fn cliente_de_ponta_a_ponta() {
         assert_eq!(cookie, "d=xoxd-teste");
         assert!(body.contains("thread_ts=1.0") && body.contains("channel=D1") && body.contains("%C3%A7"), "{body}");
     }
+
+    api.update("D1", "3.0", "corrigida & pronta").await.unwrap();
+    api.delete("D1", "3.0").await.unwrap();
+    {
+        let s = seen.lock().unwrap();
+        let body = |method: &str| s.calls.iter().find(|c| c.0 == method).unwrap().1.clone();
+        let edited = body("chat.update");
+        assert!(edited.contains("ts=3.0") && edited.contains("channel=D1") && edited.contains("text=corrigida") && !edited.contains("blocks"), "{edited}");
+        assert!(body("chat.delete").contains("ts=3.0"));
+    }
+    let late = api.update("D1", "9.0", "tarde demais").await.unwrap_err().to_string();
+    assert!(late.contains("não deixa mais editar"), "{late}");
 
     api.upload("D1", Some("1.0"), "voz.wav", "Mensagem de voz", b"RIFFsom".to_vec()).await.unwrap();
     {

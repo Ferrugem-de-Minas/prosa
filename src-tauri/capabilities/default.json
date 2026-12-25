@@ -38,6 +38,8 @@
     "allow-audio-send",
     "allow-send-files",
     "allow-send-message",
+    "allow-edit-message",
+    "allow-delete-message",
     "allow-react",
     "allow-get-rule",
     "allow-set-rule",

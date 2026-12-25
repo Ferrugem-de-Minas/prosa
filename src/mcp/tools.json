@@ -292,6 +292,73 @@
     }
   },
   {
+    "name": "edit_message",
+    "description": "Changes the text of a message that the user sent. Messages with files can't be edited. The user sees the text before and after, and confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "message": {
+          "type": "string",
+          "description": "The ts of the message."
+        },
+        "text": {
+          "type": "string",
+          "description": "The whole new text, in Slack formatting. Write @Full Name to mention someone."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message that started the thread, when the message is a reply."
+        }
+      },
+      "required": [
+        "conversation",
+        "message",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "delete_message",
+    "description": "Deletes a message that the user sent, for everyone. It can't be undone. The user confirms in the Prosa window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string",
+          "description": "Id or name of the channel, group or person."
+        },
+        "message": {
+          "type": "string",
+          "description": "The ts of the message."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The ts of the message that started the thread, when the message is a reply."
+        }
+      },
+      "required": [
+        "conversation",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "send_files",
     "description": "Sends images or other files from this computer to a conversation as the user, in one message, with optional text. The user confirms in the Prosa window.",
     "inputSchema": {

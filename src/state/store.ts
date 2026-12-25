@@ -273,7 +273,14 @@ export const useApp = create<AppStore>((set, get) => ({
         : {},
     ),
   onDeleted: (channel, ts) =>
-    set((s) => (s.selectedId === channel ? { messages: s.messages.filter((x) => x.ts !== ts) } : {})),
+    set((s) => {
+      if (s.selectedId !== channel) return {};
+      const reply = s.thread?.messages.some((x) => x.ts === ts && x.ts !== s.thread!.ts);
+      return {
+        messages: s.messages.filter((x) => x.ts !== ts).map((x) => (reply && x.ts === s.thread!.ts ? { ...x, reply_count: Math.max(0, x.reply_count - 1) } : x)),
+        thread: s.thread && { ...s.thread, messages: s.thread.messages.filter((x) => x.ts !== ts) },
+      };
+    }),
   onReaction: (channel, ts, user, name, added) =>
     set((s) =>
       s.selectedId === channel
