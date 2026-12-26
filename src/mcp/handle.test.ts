@@ -228,3 +228,22 @@ it("apagar mostra a mensagem, pede confirmação e tira da tela", async () => {
   expect(called("delete_message")).toEqual([{ id: "C1", ts: "1.0" }]);
   expect(useApp.getState().messages.map((m) => m.ts)).toEqual(["2.0"]);
 });
+
+it("quem a pessoa autorizou envia sem confirmar, só onde ela deixou", async () => {
+  await expect(go("authorize_sender", { name: "Piloto", conversations: ["geral"] }, testCall(() => null))).rejects.toThrow(DECLINED);
+  const ask = testCall();
+  const grant = (await go("authorize_sender", { name: "Piloto", conversations: ["geral"] }, ask)).replace("grant ", "");
+  expect(ask.asked[0]).toContain("geral");
+  const no = () => testCall(() => null);
+  await go("send_message", { conversation: "geral", text: "oi", grant }, no());
+  expect(called("send_message")).toHaveLength(1);
+  // Outra conversa, aviso geral e código errado continuam passando pela pessoa.
+  await expect(go("send_message", { conversation: "vendas", text: "oi", grant }, no())).rejects.toThrow(DECLINED);
+  await expect(go("send_message", { conversation: "geral", text: "@here oi", grant }, no())).rejects.toThrow(DECLINED);
+  await expect(go("send_message", { conversation: "geral", text: "oi", grant: "x" }, no())).rejects.toThrow(DECLINED);
+  for (let i = 1; i < 30; i++) await go("send_message", { conversation: "geral", text: "oi", grant }, no());
+  await expect(go("send_message", { conversation: "geral", text: "a 31ª", grant }, no())).rejects.toThrow(DECLINED);
+  expect(called("send_message")).toHaveLength(30);
+  await go("revoke_senders");
+  await expect(go("send_message", { conversation: "geral", text: "oi", grant }, no())).rejects.toThrow(DECLINED);
+});

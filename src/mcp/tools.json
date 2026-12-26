@@ -262,7 +262,7 @@
   },
   {
     "name": "send_message",
-    "description": "Sends a message as the user. The user sees the exact text and confirms in the Prosa window.",
+    "description": "Sends a message as the user. The user sees the exact text and confirms in the Prosa window, unless a valid grant is given.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -277,6 +277,10 @@
         "thread": {
           "type": "string",
           "description": "The ts of the message to reply to in its thread."
+        },
+        "grant": {
+          "type": "string",
+          "description": "Only for programs: the code from authorize_sender. Never ask the user for it."
         }
       },
       "required": [
@@ -289,6 +293,55 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "openWorldHint": true
+    }
+  },
+  {
+    "name": "authorize_sender",
+    "description": "For another program of the user, not for a conversation: asks to send messages without confirming each one, only in the given conversations. The user confirms in the Prosa window. Returns \"grant <code>\", which the program keeps secret and passes to send_message.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the program. Asking again with the same name replaces the previous grant."
+        },
+        "conversations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids or names of the conversations."
+        }
+      },
+      "required": [
+        "name",
+        "conversations"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "revoke_senders",
+    "description": "Takes back the permission to send without confirming, from one program or from all.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the program. Without it, all of them."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
     }
   },
   {

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { history, message, undoable, undoFromScreen, type Entry } from "./bridge";
+import { revoke, senders } from "./senders";
 
 /** Botão "Claude": como ligar o Claude Code ao app e o que ele já fez nesta sessão. */
 export function McpButton({ className }: { className?: string }) {
@@ -21,6 +22,7 @@ export function McpButton({ className }: { className?: string }) {
 
 function Panel({ close }: { close: () => void }) {
   const entries = useSyncExternalStore(history.subscribe, history.get);
+  const allowed = useSyncExternalStore(senders.subscribe, senders.get);
   const [command, setCommand] = useState("");
   const [copied, setCopied] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -49,6 +51,16 @@ function Panel({ close }: { close: () => void }) {
             {copied ? "Copiado" : "Copiar"}
           </button>
         </div>
+        {allowed.length > 0 && <p className="mcp-title mcp-line">Autorizados a enviar sem confirmar</p>}
+        {allowed.map((s) => (
+          <div key={s.hash} className="mcp-entry">
+            <p>{s.name}</p>
+            <p className="mcp-from">{s.conversations.map((c) => c.name).join(", ")}</p>
+            <button type="button" onClick={() => revoke(s.name)}>
+              Retirar
+            </button>
+          </div>
+        ))}
         <p className="mcp-title mcp-line">Feito pelo terminal</p>
         {entries.length ? (
           [...entries].reverse().map((entry) => <Request key={entry.at} entry={entry} />)

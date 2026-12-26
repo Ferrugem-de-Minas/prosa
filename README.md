@@ -107,6 +107,9 @@ só pedir: "veja o que o time combinou hoje sobre o deploy e escreva uma respost
   e preferências.
 - **Espera a sua confirmação na janela do Prosa:** enviar mensagens, arquivos e áudios, reagir, entrar numa huddle, ligar respostas
   automáticas e sair da conta. Ela mostra o texto final e a conversa.
+- **Autorizar um programa seu:** outro programa pode pedir para enviar sem confirmar cada mensagem. Você
+  confirma uma vez, só para as conversas mostradas, com limite de 30 mensagens por hora, e retira quando
+  quiser no botão **Claude**.
 - **O Claude vê as imagens das mensagens:** peça "veja o print que o Bruno mandou". As muito grandes vão reduzidas; dos
   outros arquivos vai só o link.
 - **Ler não marca como lida.** Só abrir a conversa ou pedir para marcar faz isso.

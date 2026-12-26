@@ -1,4 +1,5 @@
 /** O que cada ferramenta do MCP faz. Usa a mesma api e a mesma store das telas. */
+import * as senders from "./senders";
 import { api } from "../api/commands";
 import type { ConversationView, Message, SettingsView, SlackFile, UserView } from "../api/types";
 import { canDelete, canEdit, encodeMentions } from "../lib/compose";
@@ -249,15 +250,42 @@ export const handlers: Record<string, Handler> = {
     // A pessoa confirma o que vai de verdade: quem será marcado aparece pelo nome.
     const mentioned = [...new Set([...text.matchAll(/<@(\w+)>/g)].map((m) => userName(m[1])))];
     const wide = /<!(here|channel|everyone)|(^|\s)@(here|channel|everyone)\b/.test(text);
-    await call.confirm(
-      `Enviar para "${c.name}"?`,
-      [a.text.trim(), ...THREAD(a.thread), ...(mentioned.length ? [`Menciona: ${mentioned.join(", ")}`] : []), ...(wide ? ["Avisa todo mundo da conversa."] : [])],
-      "Enviar",
-    );
+    // Avisar todo mundo da conversa sempre passa pela pessoa.
+    const by = a.grant && !wide ? await senders.use(a.grant, c.id) : null;
+    if (!by)
+      await call.confirm(
+        `Enviar para "${c.name}"?`,
+        [a.text.trim(), ...THREAD(a.thread), ...(mentioned.length ? [`Menciona: ${mentioned.join(", ")}`] : []), ...(wide ? ["Avisa todo mundo da conversa."] : [])],
+        "Enviar",
+      );
     const sent = await api.send(c.id, text, a.thread);
     if (sent.ts) st().onMessage(c.id, sent);
-    call.done(`Enviada para "${c.name}": ${a.text.trim().slice(0, 120)}`);
+    call.done(`Enviada ${by ? `por ${by} ` : ""}para "${c.name}": ${a.text.trim().slice(0, 120)}`);
     return `sent to "${c.name}", ts ${sent.ts}`;
+  },
+
+  authorize_sender: async (a, call) => {
+    const name = a.name.trim();
+    if (!name || !a.conversations.length) throw new Error("give a name and at least one conversation");
+    const list: { id: string; name: string }[] = [];
+    for (const id of a.conversations as string[]) {
+      const c = await conversationOf(id);
+      if (!list.some((x) => x.id === c.id)) list.push({ id: c.id, name: c.name });
+    }
+    await call.confirm(
+      `Deixar "${name}" enviar sem confirmar?`,
+      [...list.map((c) => c.name), `Até ${senders.MAX_PER_HOUR} mensagens por hora, em seu nome. Avisos para todo mundo continuam pedindo confirmação.`, "Para retirar: botão Claude, em Autorizados."],
+      "Autorizar",
+    );
+    const code = await senders.authorize(name, list);
+    call.done(`"${name}" autorizado a enviar em ${list.length} ${list.length === 1 ? "conversa" : "conversas"}`);
+    return `grant ${code}`;
+  },
+
+  revoke_senders: async (a, call) => {
+    const n = senders.revoke(a.name);
+    if (n) call.done(`${n} ${n === 1 ? "autorização retirada" : "autorizações retiradas"}`);
+    return `revoked ${n}`;
   },
 
   edit_message: async (a, call) => {
